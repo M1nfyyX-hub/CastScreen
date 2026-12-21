@@ -25,11 +25,12 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "1.5"
+APP_VERSION = "1.6"
 SCRCPY_VERSION = "5.1"
 
-W, H = 1120, 720
-TAB_X, TAB_Y, TAB_W, TAB_H = 20, 146, 1080, 546
+W, H = 1360, 720
+TAB_X, TAB_Y, TAB_W, TAB_H = 256, 146, 1080, 546
+SIDE_X, SIDE_Y, SIDE_W, SIDE_H = 20, 146, 220, 546
 
 # ---------- Мови ----------
 LANGS = {"uk": "Українська", "ru": "Русский", "en": "English"}
@@ -42,6 +43,12 @@ T = {
         "devices": "ПРИСТРОЇ", "connection": "ПІДКЛЮЧЕННЯ", "quality": "ЯКІСТЬ ЗОБРАЖЕННЯ",
         "control_audio": "КЕРУВАННЯ ТА ЗВУК", "start_card": "ПОКИД",
         "settings_title": "НАЛАШТУВАННЯ", "info_title": "ІНФОРМАЦІЯ",
+        "group_main": "ОСНОВНЕ", "group_monitor": "МОНІТОРИНГ",
+        "group_tune": "ОПТИМІЗАЦІЯ", "group_apps": "ЗАСТОСУНКИ",
+        "nav_home": "Головна", "nav_update": "Оновлення", "nav_graphics": "Графіка",
+        "nav_control": "Керування", "nav_sound": "Звук", "nav_connect": "Підключення",
+        "nav_lang": "Мова", "nav_theme": "Тема", "nav_blur": "Блюр екрана",
+        "nav_help": "Довідка", "nav_tray": "Трей", "beta": "BETA",
         "settings_lang": "МОВА ІНТЕРФЕЙСУ", "settings_theme": "КОЛІР ІНТЕРФЕЙСУ",
         "settings_update": "ОНОВЛЕННЯ", "update_card": "ПЕРЕВІРКА ОНОВЛЕНЬ",
         "refresh_tip": "Оновити список пристроїв", "help_tip": "Інструкція / довідка",
@@ -94,6 +101,12 @@ T = {
         "devices": "УСТРОЙСТВА", "connection": "ПОДКЛЮЧЕНИЕ", "quality": "КАЧЕСТВО ИЗОБРАЖЕНИЯ",
         "control_audio": "УПРАВЛЕНИЕ И ЗВУК", "start_card": "ПОКАЗ",
         "settings_title": "НАСТРОЙКИ", "info_title": "ИНФОРМАЦИЯ",
+        "group_main": "ОСНОВНОЕ", "group_monitor": "МОНИТОРИНГ",
+        "group_tune": "ОПТИМИЗАЦИЯ", "group_apps": "ПРИЛОЖЕНИЯ",
+        "nav_home": "Главная", "nav_update": "Обновление", "nav_graphics": "Графика",
+        "nav_control": "Управление", "nav_sound": "Звук", "nav_connect": "Подключение",
+        "nav_lang": "Язык", "nav_theme": "Тема", "nav_blur": "Блюр экрана",
+        "nav_help": "Справка", "nav_tray": "Трей", "beta": "BETA",
         "settings_lang": "ЯЗЫК ИНТЕРФЕЙСА", "settings_theme": "ЦВЕТ ИНТЕРФЕЙСА",
         "settings_update": "ОБНОВЛЕНИЕ", "update_card": "ПРОВЕРКА ОБНОВЛЕНИЙ",
         "refresh_tip": "Обновить список устройств", "help_tip": "Инструкция / справка",
@@ -146,6 +159,12 @@ T = {
         "devices": "DEVICES", "connection": "CONNECTION", "quality": "OUTPUT QUALITY",
         "control_audio": "CONTROL & AUDIO", "start_card": "MIRROR",
         "settings_title": "SETTINGS", "info_title": "INFORMATION",
+        "group_main": "BASIC", "group_monitor": "MONITORING",
+        "group_tune": "OPTIMIZATION", "group_apps": "APPLICATIONS",
+        "nav_home": "Home", "nav_update": "Update", "nav_graphics": "Graphics",
+        "nav_control": "Control", "nav_sound": "Sound", "nav_connect": "Connection",
+        "nav_lang": "Language", "nav_theme": "Theme", "nav_blur": "Screen blur",
+        "nav_help": "Help", "nav_tray": "Tray", "beta": "BETA",
         "settings_lang": "INTERFACE LANGUAGE", "settings_theme": "INTERFACE COLOR",
         "settings_update": "UPDATE", "update_card": "CHECK FOR UPDATES",
         "refresh_tip": "Refresh device list", "help_tip": "Help / instructions",
@@ -405,6 +424,8 @@ class App:
         self.update_busy = False
         self.blur_on = False
         self.blur_overlay = None
+        self.blur_toggles = []
+        self.blur_labels = []
         self.segs = []
         self.ip_entries = []
         self.imgs = {}
@@ -471,9 +492,9 @@ class App:
         d.text((28 + d.textlength("CAST", font=f), 12), "SCREEN", font=f, fill=self.accent)
         d.text((30, 48), self.t("sub"), font=font(11), fill=MUTED)
         d.line((28, 132, 1092, 132), fill=BORDER, width=1)
-        for x, text, col in [(820, f"v{APP_VERSION}", self.accent),
-                             (900, f"SCRCPY {SCRCPY_VERSION}", INK),
-                             (1000, "NO WATERMARK", (22, 163, 74))]:
+        for x, text, col in [(1120, f"v{APP_VERSION}", self.accent),
+                             (1200, f"SCRCPY {SCRCPY_VERSION}", INK),
+                             (1300, "NO WATERMARK", (22, 163, 74))]:
             fw = font(10, True)
             w = int(d.textlength(text, font=fw)) + 22
             d.rounded_rectangle((x, 24, x + w, 48), radius=12, fill=WHITE, outline=col, width=1)
@@ -516,7 +537,7 @@ class App:
         self.status.place(x=28, y=692, width=560)
         self.bin_status = tk.Label(self.root, text="", fg=hx(MUTED), bg=hx(BG),
                                    font=("Segoe UI", 9), anchor="e")
-        self.bin_status.place(x=760, y=692, width=332)
+        self.bin_status.place(x=1000, y=692, width=340)
 
     def photo(self, key, pil):
         self.imgs[key] = ImageTk.PhotoImage(pil.convert("RGBA"))
@@ -620,19 +641,101 @@ class App:
         d.text((36, 18), text, font=font(10, True), fill=col, anchor="lm")
         return img
 
+    # ---------- Бічне меню ----------
+    def sidebar_item_pil(self, text, kind, active, badge=False):
+        img = Image.new("RGBA", (204, 36), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((0, 0, 203, 35), radius=7,
+                            fill=(44, 49, 59) if active else (31, 35, 43))
+        if active:
+            d.rounded_rectangle((0, 6, 3, 29), radius=1, fill=self.accent)
+        col = self.accent if active else (126, 135, 150)
+        icon(d, kind, 20, 18, col, 15)
+        d.text((38, 18), text, font=font(10, True),
+               fill=(245, 248, 252) if active else (162, 170, 183), anchor="lm")
+        if badge:
+            d.rounded_rectangle((152, 9, 198, 27), radius=9,
+                                fill=(32, 58, 40), outline=(76, 150, 92), width=1)
+            d.text((175, 18), self.t("beta"), font=font(8, True),
+                   fill=(110, 200, 130), anchor="mm")
+        return img
+
+    def build_sidebar(self):
+        self.sidebar = tk.Frame(self.root, bg="#1f232b")
+        self.sidebar.place(x=SIDE_X, y=SIDE_Y, width=SIDE_W, height=SIDE_H)
+        groups = [
+            (self.t("group_main"), [
+                ("home", "nav_home", "home", "devices", None, False),
+                ("update", "nav_update", "update", "update", None, False),
+            ]),
+            (self.t("group_monitor"), [
+                ("graphics", "nav_graphics", "sliders", "graphics", None, False),
+                ("control", "nav_control", "control", "graphics", None, False),
+                ("sound", "nav_sound", "sound", "graphics", None, False),
+            ]),
+            (self.t("group_tune"), [
+                ("connect", "nav_connect", "plug", "settings", None, False),
+                ("lang", "nav_lang", "globe", "settings", None, False),
+                ("theme", "nav_theme", "palette", "settings", None, False),
+                ("blur", "nav_blur", "blur", None, self.toggle_blur, True),
+            ]),
+            (self.t("group_apps"), [
+                ("help", "nav_help", "help", None, self.show_help, False),
+                ("tray", "nav_tray", "tray", None, self.hide_to_tray, False),
+            ]),
+        ]
+        self.nav_items = []
+        y = 12
+        for group_title, items in groups:
+            tk.Label(self.sidebar, text=group_title, bg="#1f232b", fg="#798290",
+                     font=("Segoe UI", 9, "bold")).place(x=12, y=y)
+            y += 24
+            for key, label_key, kind, page, action, badge in items:
+                idx = len(self.nav_items)
+                self.photo(f"nav_{idx}", self.sidebar_item_pil(self.t(label_key), kind, False, badge))
+                lbl = tk.Label(self.sidebar, image=self.imgs[f"nav_{idx}"], bd=0, cursor="hand2")
+                lbl.place(x=8, y=y)
+                def make_cmd(p=page, a=action):
+                    if a:
+                        return lambda: a()
+                    return lambda: self.show_page(p)
+                lbl.bind("<Button-1>", lambda e, c=make_cmd(): c())
+                self.nav_items.append({"key": key, "page": page, "action": action,
+                                       "widget": lbl, "imgkey": f"nav_{idx}",
+                                       "label": self.t(label_key), "kind": kind, "badge": badge})
+                y += 40
+            y += 12
+        self.refresh_sidebar()
+
+    def refresh_sidebar(self):
+        if not hasattr(self, "nav_items"):
+            return
+        for item in self.nav_items:
+            active = (item["action"] is None and item["page"] == self.active_page) or \
+                     (item["key"] == "blur" and self.blur_on)
+            self.photo(item["imgkey"], self.sidebar_item_pil(
+                item["label"], item["kind"], active, item["badge"]))
+            item["widget"].configure(image=self.imgs[item["imgkey"]])
+
+    def show_page(self, name):
+        self.active_page = name
+        if name in self.pages:
+            self.pages[name].tkraise()
+        self.refresh_sidebar()
+
     # ---------- Вкладки ----------
     def rebuild(self):
-        if hasattr(self, "nb"):
-            self.nb.destroy()
+        old = getattr(self, "active_page", "devices")
+        if hasattr(self, "content"):
+            self.content.destroy()
+        if hasattr(self, "sidebar"):
+            self.sidebar.destroy()
         self.segs = []
         self.ip_entries = []
+        self.blur_toggles = []
+        self.blur_labels = []
         s = ttk.Style()
         s.theme_use("clam")
-        s.configure("TNotebook", background=hx(BG), borderwidth=0)
-        s.configure("TNotebook.Tab", background="#e8ecf1", foreground=hx(INK),
-                    padding=(16, 7), font=("Segoe UI", 10, "bold"), borderwidth=1)
-        s.map("TNotebook.Tab", background=[("selected", "#ffffff")],
-              foreground=[("selected", hx(self.accent))])
         s.configure("Treeview", background="#fafbfc", fieldbackground="#fafbfc",
                     foreground=hx(INK), rowheight=27, font=("Segoe UI", 9), borderwidth=0)
         s.configure("Treeview.Heading", background="#eef1f5", foreground=hx(INK),
@@ -644,19 +747,21 @@ class App:
         self.root.option_add("*TCombobox*Listbox.background", "#ffffff")
         self.root.option_add("*TCombobox*Listbox.foreground", hx(INK))
 
-        self.nb = ttk.Notebook(self.root)
-        self.nb.place(x=TAB_X, y=TAB_Y, width=TAB_W, height=TAB_H)
+        self.content = ttk.Frame(self.root)
+        self.content.place(x=TAB_X, y=TAB_Y, width=TAB_W, height=TAB_H)
         self.pages = {}
-        for name, tabkey in [("devices", "tab_devices"), ("graphics", "tab_graphics"),
-                             ("settings", "tab_settings"), ("update", "tab_update")]:
-            f = ttk.Frame(self.nb)
-            self.nb.add(f, text=self.t(tabkey))
+        for name in ("devices", "graphics", "settings", "update"):
+            f = ttk.Frame(self.content)
+            f.place(x=0, y=0, width=TAB_W, height=TAB_H)
             self.pages[name] = f
             self.draw_page_bg(name, f)
         self.build_devices_page()
         self.build_graphics_page()
         self.build_settings_page()
         self.build_update_page()
+        self.active_page = old if old in self.pages else "devices"
+        self.build_sidebar()
+        self.show_page(self.active_page)
         self.build_statusbar()
 
     def page_canvas_bg(self, name, master):
@@ -801,6 +906,7 @@ class App:
         self.blur_btn.place(x=20, y=508)
         self.blur_btn.bind("<Button-1>", lambda e: self.toggle_blur())
         ToolTip(self.blur_btn, self.t("blur_tip"))
+        self.blur_toggles.append((self.blur_btn, "blur_graph"))
 
     def stat_label(self, text, master, x):
         lbl = tk.Label(master, text=text, fg=hx(INK), bg="#f9fafc",
@@ -848,8 +954,11 @@ class App:
         blur_toggle.place(x=16, y=486)
         blur_toggle.bind("<Button-1>", lambda e: self.toggle_blur())
         ToolTip(blur_toggle, self.t("blur_tip"))
-        tk.Label(p, text=self.t("blur_on") if self.blur_on else self.t("blur_off"),
-                 fg=hx(INK), bg="#ffffff", font=("Segoe UI", 10, "bold")).place(x=78, y=492)
+        self.blur_toggles.append((blur_toggle, "blur_settings"))
+        bl = tk.Label(p, text=self.t("blur_on") if self.blur_on else self.t("blur_off"),
+                      fg=hx(INK), bg="#ffffff", font=("Segoe UI", 10, "bold"))
+        bl.place(x=78, y=492)
+        self.blur_labels.append(bl)
 
         # Права картка — інформація та оновлення
         self.text_btn("upd_settings", self.t("check_updates"), 488, 40,
@@ -921,9 +1030,18 @@ class App:
     # ---------- Блюр екрана ----------
     def toggle_blur(self):
         self.blur_on = not self.blur_on
+        # Оновлюємо кнопку на вкладці «Графіка»
         if hasattr(self, "blur_btn"):
             key = "blur_btn_r" if self.blur_on else "blur_btn_n"
             self.blur_btn.configure(image=self.imgs[key])
+        # Оновлюємо всі тумблери
+        for widget, prefix in self.blur_toggles:
+            pkey = prefix + ("_on" if self.blur_on else "_off")
+            self.photo(pkey, self.toggle_pil(self.blur_on))
+            widget.configure(image=self.imgs[pkey])
+        for lbl in self.blur_labels:
+            lbl.configure(text=self.t("blur_on") if self.blur_on else self.t("blur_off"))
+        self.refresh_sidebar()
         self.apply_blur()
         self.set_status("BLUR ON" if self.blur_on else "BLUR OFF", self.accent)
 
@@ -957,19 +1075,20 @@ class App:
         key = f"frost_{w}_{h}"
         if key in self.imgs:
             return self.imgs[key]
-        base = Image.new("RGB", (max(w, 8), max(h, 8)), (222, 228, 235))
+        base = Image.new("RGB", (max(w, 8), max(h, 8)), (208, 215, 223))
         d = ImageDraw.Draw(base)
         import random
         rnd = random.Random(42)
-        for _ in range(max(10, (w * h) // 9000)):
+        # Плотные непрозрачные «мазки», чтобы ничего не просвечивало
+        for _ in range(max(30, (w * h) // 2200)):
             x = rnd.randint(0, w)
             y = rnd.randint(0, h)
-            rw = rnd.randint(40, 240)
-            rh = rnd.randint(20, 120)
-            tone = rnd.randint(205, 245)
-            d.rounded_rectangle((x - rw, y - rh, x + rw, y + rh), radius=18,
-                                fill=(tone, tone + 3, min(255, tone + 8)))
-        base = base.filter(ImageFilter.GaussianBlur(22))
+            rw = rnd.randint(60, 320)
+            rh = rnd.randint(40, 180)
+            tone = rnd.randint(185, 238)
+            d.rounded_rectangle((x - rw, y - rh, x + rw, y + rh), radius=24,
+                                fill=(tone, tone + 4, min(255, tone + 10)))
+        base = base.filter(ImageFilter.GaussianBlur(16))
         self.imgs[key] = ImageTk.PhotoImage(base)
         return self.imgs[key]
 
@@ -990,7 +1109,7 @@ class App:
             self.blur_overlay = tk.Toplevel(self.root)
             self.blur_overlay.overrideredirect(True)
             self.blur_overlay.attributes("-topmost", True)
-            self.blur_overlay.attributes("-alpha", 0.94)
+            self.blur_overlay.attributes("-alpha", 1.0)
             self.blur_lbl = tk.Label(self.blur_overlay, bd=0)
             self.blur_lbl.pack(fill="both", expand=True)
             self.blur_text = tk.Label(self.blur_overlay, text=self.t("blur_label"),
