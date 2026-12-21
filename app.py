@@ -25,7 +25,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "1.6"
+APP_VERSION = "1.7"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -426,6 +426,8 @@ class App:
         self.blur_overlay = None
         self.blur_toggles = []
         self.blur_labels = []
+        self.active_nav_key = "home"
+        self.focus_refs = {}
         self.segs = []
         self.ip_entries = []
         self.imgs = {}
@@ -695,10 +697,13 @@ class App:
                 self.photo(f"nav_{idx}", self.sidebar_item_pil(self.t(label_key), kind, False, badge))
                 lbl = tk.Label(self.sidebar, image=self.imgs[f"nav_{idx}"], bd=0, cursor="hand2")
                 lbl.place(x=8, y=y)
-                def make_cmd(p=page, a=action):
+                focus_map = {"home": "home", "graphics": "quality", "control": "control",
+                             "sound": "sound", "connect": "connect", "lang": "lang",
+                             "theme": "theme"}
+                def make_cmd(k=key, p=page, a=action):
                     if a:
-                        return lambda: a()
-                    return lambda: self.show_page(p)
+                        return lambda: [setattr(self, "active_nav_key", k), a()]
+                    return lambda: self.nav_go(k, p, focus_map.get(k))
                 lbl.bind("<Button-1>", lambda e, c=make_cmd(): c())
                 self.nav_items.append({"key": key, "page": page, "action": action,
                                        "widget": lbl, "imgkey": f"nav_{idx}",
@@ -711,11 +716,28 @@ class App:
         if not hasattr(self, "nav_items"):
             return
         for item in self.nav_items:
-            active = (item["action"] is None and item["page"] == self.active_page) or \
+            active = (item["action"] is None and item["key"] == self.active_nav_key) or \
                      (item["key"] == "blur" and self.blur_on)
             self.photo(item["imgkey"], self.sidebar_item_pil(
                 item["label"], item["kind"], active, item["badge"]))
             item["widget"].configure(image=self.imgs[item["imgkey"]])
+
+    def nav_go(self, key, page, focus=None):
+        self.active_nav_key = key
+        self.show_page(page)
+        if focus:
+            self.root.after(80, lambda: self.focus_widget(focus))
+
+    def focus_widget(self, key):
+        w = self.focus_refs.get(key)
+        if w is not None:
+            try:
+                w.focus_set()
+            except Exception:  # noqa: BLE001
+                pass
+        labels = {"control": "CONTROL", "sound": "SOUND", "connect": "WI-FI",
+                  "lang": "LANGUAGE", "theme": "THEME", "quality": "QUALITY", "home": "DEVICES"}
+        self.set_status("FOCUS: " + labels.get(key, key.upper()), self.accent)
 
     def show_page(self, name):
         self.active_page = name
@@ -734,6 +756,7 @@ class App:
         self.ip_entries = []
         self.blur_toggles = []
         self.blur_labels = []
+        self.focus_refs = {}
         s = ttk.Style()
         s.theme_use("clam")
         s.configure("Treeview", background="#fafbfc", fieldbackground="#fafbfc",
@@ -831,6 +854,7 @@ class App:
         self.tree.column("state", width=160, anchor="center")
         self.tree.place(x=16, y=50, width=488, height=250)
         self.tree.bind("<<TreeviewSelect>>", self.on_select_device)
+        self.focus_refs["home"] = self.tree
         self.dev_hint = tk.Label(p, text=self.t("empty"), fg=hx(MUTED), bg="#fafbfc",
                                  font=("Segoe UI", 9), wraplength=480, justify="left")
         self.dev_hint.place(x=16, y=310, width=488)
@@ -870,6 +894,7 @@ class App:
                                       values=["NATIVE", "720p", "1080p", "1440p"])
         self.res_combo.place(x=30, y=180, width=308)
         ToolTip(self.res_combo, self.t("res_tip"))
+        self.focus_refs["quality"] = self.res_combo
         self.fps_combo = ttk.Combobox(p, textvariable=self.fps_var, state="readonly",
                                       values=["30", "60", "90", "120"])
         self.fps_combo.place(x=382, y=180, width=308)
@@ -891,6 +916,7 @@ class App:
             lbl.bind("<Button-1>", lambda e, v=var, k=key: self.flip_toggle(v, k))
             ToolTip(lbl, self.t(tips[key]))
             self.toggles[key] = lbl
+            self.focus_refs[key] = lbl
 
         self.photo("start_n", self.start_pil(False))
         self.photo("start_r", self.start_pil(True))
@@ -933,6 +959,7 @@ class App:
         ip2.configure(state="disabled")
         ToolTip(ip2, self.t("ip_tip"))
         self.ip_entries.append(ip2)
+        self.focus_refs["connect"] = ip2
         self.text_btn("connect_set", self.t("connect"), 230, 34, self.wifi_connect,
                       "plug", p, self.t("connect_tip")).place(x=16, y=164)
         self.text_btn("disconnect_set", self.t("disconnect"), 230, 34, self.wifi_disconnect,
@@ -943,11 +970,13 @@ class App:
         self.lang_combo.set(LANGS[self.lang])
         self.lang_combo.place(x=16, y=374, width=488)
         self.lang_combo.bind("<<ComboboxSelected>>", self.on_language)
+        self.focus_refs["lang"] = self.lang_combo
         theme_vals = [THEMES[k][1][self.lang] for k in THEMES]
         self.theme_combo = ttk.Combobox(p, state="readonly", values=theme_vals, width=20)
         self.theme_combo.place(x=16, y=440, width=488)
         self.theme_combo.set(THEMES[self.theme][1][self.lang])
         self.theme_combo.bind("<<ComboboxSelected>>", self.on_theme)
+        self.focus_refs["theme"] = self.theme_combo
 
         self.photo("tog_set_blur", self.toggle_pil(self.blur_on))
         blur_toggle = tk.Label(p, image=self.imgs["tog_set_blur"], bd=0, cursor="hand2")
@@ -1029,6 +1058,11 @@ class App:
 
     # ---------- Блюр екрана ----------
     def toggle_blur(self):
+        if not self.blur_on and not self.mirror_running():
+            messagebox.showinfo(APP_NAME,
+                                "Блюр працює тільки під час трансляції екрана з телефона.\n"
+                                "Спочатку натисни «ПОЧАТИ ПОКАЗ».")
+            return
         self.blur_on = not self.blur_on
         # Оновлюємо кнопку на вкладці «Графіка»
         if hasattr(self, "blur_btn"):
@@ -1093,7 +1127,8 @@ class App:
         return self.imgs[key]
 
     def apply_blur(self):
-        if not self.blur_on:
+        # Блюр працює тільки під час активної трансляції з телефона
+        if not self.blur_on or not self.mirror_running():
             if self.blur_overlay is not None:
                 self.blur_overlay.destroy()
                 self.blur_overlay = None
@@ -1442,6 +1477,7 @@ class App:
             if ver_tuple(tag) <= ver_tuple(APP_VERSION):
                 self.root.after(0, lambda: messagebox.showinfo(APP_NAME, self.t("up_to_date", v=APP_VERSION)))
             else:
+                self.pending_version = tag
                 def ask():
                     ans = messagebox.askyesno(APP_NAME, self.t("new_version", v=tag, c=APP_VERSION))
                     if ans:
@@ -1485,10 +1521,13 @@ class App:
         bat = os.path.join(tempfile.gettempdir(), "castscreen_update.bat")
         dst = ROOT
         internal = os.path.join(dst, "_internal")
+        ver = getattr(self, "pending_version", APP_VERSION)
         lines = [
-            "@echo off", "chcp 65001 >nul", "ping -n 4 127.0.0.1 >nul",
-            f'if exist "{internal}" rmdir /S /Q "{internal}"',
+            "@echo off", "chcp 65001 >nul", "ping -n 5 127.0.0.1 >nul",
+            f'if exist "{dst}" rmdir /S /Q "{dst}"',
+            f'md "{dst}"',
             f'xcopy /E /Y /I /Q "{app_dir}\\*" "{dst}\\" >nul',
+            f'echo {ver}> "{dst}\\version.txt"',
             f'start "" "{os.path.join(dst, "CastScreen.exe")}"',
             f'rmdir /S /Q "{app_dir}"', 'del "%~f0"',
         ]
