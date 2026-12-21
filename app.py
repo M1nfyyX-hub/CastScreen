@@ -21,7 +21,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1120, 740
@@ -184,6 +184,50 @@ def icon(d, kind, x, y, color, size=18):
         d.ellipse((x - 4, y - 4, x + 4, y + 4), outline=c, width=w)
 
 
+class ToolTip:
+    """Маленька підказка при наведенні на елемент."""
+
+    def __init__(self, widget, text):
+        self.widget = widget
+        self.text = text
+        self.tip = None
+        self.after_id = None
+        widget.bind("<Enter>", self.schedule, add="+")
+        widget.bind("<Leave>", self.hide, add="+")
+        widget.bind("<Motion>", self.on_motion, add="+")
+        widget.bind("<Button-1>", self.hide, add="+")
+
+    def schedule(self, _event=None):
+        if self.tip is None and self.after_id is None:
+            self.after_id = self.widget.after(350, self.show)
+
+    def on_motion(self, _event=None):
+        if self.tip is not None:
+            self.hide()
+            self.schedule()
+
+    def show(self):
+        self.after_id = None
+        if self.tip is not None:
+            return
+        x = self.widget.winfo_pointerx() + 16
+        y = self.widget.winfo_pointery() + 20
+        self.tip = tw = tk.Toplevel(self.widget)
+        tw.wm_overrideredirect(True)
+        tw.wm_geometry(f"+{x}+{y}")
+        tk.Label(tw, text=self.text, bg=hx(INK), fg="#ffffff",
+                 font=("Segoe UI", 9), padx=9, pady=5).pack()
+        tw.attributes("-topmost", True)
+
+    def hide(self, _event=None):
+        if self.after_id is not None:
+            self.widget.after_cancel(self.after_id)
+            self.after_id = None
+        if self.tip is not None:
+            self.tip.destroy()
+            self.tip = None
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -324,16 +368,18 @@ class App:
             d.text((tx, h // 2), text, font=font(11, True), fill=fg, anchor="mm")
         return img
 
-    def text_button(self, key, text, w, h, cmd, icon_kind=None, dark=False, danger=False, fs=11):
+    def text_button(self, key, text, w, h, cmd, icon_kind=None, dark=False, danger=False, fs=11, tip=None):
         self.photo(key + "_n", self.button_pil(text, w, h, icon_kind, dark, danger, False))
         self.photo(key + "_h", self.button_pil(text, w, h, icon_kind, dark, danger, True))
         lbl = tk.Label(self.root, image=self.imgs[key + "_n"], bd=0, cursor="hand2")
         lbl.bind("<Enter>", lambda e: lbl.configure(image=self.imgs[key + "_h"]))
         lbl.bind("<Leave>", lambda e: lbl.configure(image=self.imgs[key + "_n"]))
         lbl.bind("<Button-1>", lambda e: cmd())
+        if tip:
+            ToolTip(lbl, tip)
         return lbl
 
-    def icon_button(self, key, kind, cmd):
+    def icon_button(self, key, kind, cmd, tip=None):
         def make(hover):
             img = Image.new("RGBA", (44, 44), (0, 0, 0, 0))
             d = ImageDraw.Draw(img)
@@ -347,6 +393,8 @@ class App:
         lbl.bind("<Enter>", lambda e: lbl.configure(image=self.imgs[key + "_h"]))
         lbl.bind("<Leave>", lambda e: lbl.configure(image=self.imgs[key + "_n"]))
         lbl.bind("<Button-1>", lambda e: cmd())
+        if tip:
+            ToolTip(lbl, tip)
         return lbl
 
     def toggle_pil(self, on):
@@ -408,11 +456,11 @@ class App:
         self.root.option_add("*TCombobox*Listbox.selectForeground", TEXT_HEX)
 
         # Верхні іконки
-        self.icon_button("refresh", "refresh", self.refresh_devices).place(x=28, y=92)
-        self.icon_button("help", "help", self.show_help).place(x=82, y=92)
-        self.icon_button("update", "update", self.check_updates).place(x=136, y=92)
-        self.icon_button("tray", "tray", self.hide_to_tray).place(x=190, y=92)
-        self.icon_button("quit", "quit", self.quit_app).place(x=244, y=92)
+        self.icon_button("refresh", "refresh", self.refresh_devices, "Оновити список пристроїв").place(x=28, y=92)
+        self.icon_button("help", "help", self.show_help, "Інструкція / довідка").place(x=82, y=92)
+        self.icon_button("update", "update", self.check_updates, "Перевірити оновлення на GitHub").place(x=136, y=92)
+        self.icon_button("tray", "tray", self.hide_to_tray, "Сховати вікно в трей").place(x=190, y=92)
+        self.icon_button("quit", "quit", self.quit_app, "Вийти з програми повністю").place(x=244, y=92)
 
         # Пристрої
         self.tree = ttk.Treeview(self.root, columns=("dev", "state"), show="headings", height=5)
@@ -431,18 +479,25 @@ class App:
         self.seg = tk.Label(self.root, image=self.imgs["seg"], bd=0, cursor="hand2")
         self.seg.place(x=36, y=444)
         self.seg.bind("<Button-1>", self.toggle_mode)
+        ToolTip(self.seg, "Перемкнути підключення: USB-кабель / Wi-Fi")
         self.ip_entry = tk.Entry(self.root, textvariable=self.ip_var, bg="#fafbfc", fg=TEXT_HEX,
                                  insertbackground=hx(INK), bd=1, relief="solid", font=F_SMALL,
                                  disabledbackground="#fafbfc", disabledforeground=MUTED_HEX)
         self.ip_entry.place(x=110, y=488, width=250, height=26)
         self.ip_entry.configure(state="disabled")
-        self.text_button("connect", "CONNECT", 158, 32, self.wifi_connect, "plug").place(x=36, y=526)
-        self.text_button("disconnect", "DISCONNECT", 158, 32, self.wifi_disconnect, "quit").place(x=202, y=526)
+        ToolTip(self.ip_entry, "IP-адреса телефону з портом, напр. 192.168.1.100:5555")
+        self.text_button("connect", "CONNECT", 158, 32, self.wifi_connect, "plug",
+                         tip="Підключити телефон по Wi-Fi").place(x=36, y=526)
+        self.text_button("disconnect", "DISCONNECT", 158, 32, self.wifi_disconnect, "quit",
+                         tip="Відключити Wi-Fi з'єднання").place(x=202, y=526)
 
         # Сервіс
-        self.text_button("upd2", "UPDATE", 104, 30, self.check_updates, "update").place(x=36, y=656)
-        self.text_button("adb", "ADB", 104, 30, self.check_binaries_verbose, "check").place(x=148, y=656)
-        self.text_button("tray2", "TO TRAY", 104, 30, self.hide_to_tray, "tray").place(x=260, y=656)
+        self.text_button("upd2", "UPDATE", 104, 30, self.check_updates, "update",
+                         tip="Перевірити та встановити оновлення").place(x=36, y=656)
+        self.text_button("adb", "ADB", 104, 30, self.check_binaries_verbose, "check",
+                         tip="Перевірити ADB і scrcpy").place(x=148, y=656)
+        self.text_button("tray2", "TO TRAY", 104, 30, self.hide_to_tray, "tray",
+                         tip="Сховати вікно в трей").place(x=260, y=656)
 
         # Старт
         self.photo("start_n", self.start_pil(False))
@@ -450,6 +505,7 @@ class App:
         self.start_lbl = tk.Label(self.root, image=self.imgs["start_n"], bd=0, cursor="hand2")
         self.start_lbl.place(x=396, y=150)
         self.start_lbl.bind("<Button-1>", lambda e: self.toggle_mirror())
+        ToolTip(self.start_lbl, "Почати показ екрана / зупинити показ")
 
         # Плитки
         self.res_lbl = self.stat_label("1080p", 412)
@@ -458,23 +514,33 @@ class App:
         self.res_combo = ttk.Combobox(self.root, textvariable=self.res_var, state="readonly",
                                       values=["NATIVE", "720p", "1080p", "1440p"])
         self.res_combo.place(x=424, y=364, width=192)
+        ToolTip(self.res_combo, "Роздільна здатність показу")
         self.fps_combo = ttk.Combobox(self.root, textvariable=self.fps_var, state="readonly",
                                       values=["30", "60", "90", "120"])
         self.fps_combo.place(x=652, y=364, width=192)
+        ToolTip(self.fps_combo, "Частота кадрів (FPS)")
         self.q_combo = ttk.Combobox(self.root, textvariable=self.quality_var, state="readonly",
                                     values=["LOW", "MEDIUM", "HIGH", "MAX"])
         self.q_combo.place(x=880, y=364, width=192)
+        ToolTip(self.q_combo, "Якість зображення (битрейт)")
         for var in (self.res_var, self.fps_var, self.quality_var):
             var.trace_add("write", lambda *a: self.update_stats())
 
         # Тумблери
         self.toggles = {}
+        tips = {
+            "ctrl": "Керувати телефоном з ПК (миша/клавіатура)",
+            "sound": "Передавати звук телефону на ПК",
+            "top": "Тримати вікно показу поверх інших",
+            "touch": "Показувати фізичні дотики на екрані",
+        }
         for key, var, x in [("ctrl", self.ctrl_var, 412), ("sound", self.sound_var, 592),
                             ("top", self.top_var, 772), ("touch", self.touch_var, 952)]:
             self.photo("tog_" + key, self.toggle_pil(var.get()))
             lbl = tk.Label(self.root, image=self.imgs["tog_" + key], bd=0, cursor="hand2")
             lbl.place(x=x, y=494)
             lbl.bind("<Button-1>", lambda e, v=var, k=key: self.flip_toggle(v, k))
+            ToolTip(lbl, tips[key])
             self.toggles[key] = lbl
 
         # Лог
@@ -483,7 +549,8 @@ class App:
                                              relief="flat", borderwidth=1, padx=8, pady=6)
         self.log.configure(state="disabled")
         self.log.place(x=412, y=610, width=672, height=100)
-        self.text_button("clear", "CLEAR", 78, 24, self.clear_log, "clear", fs=9).place(x=1006, y=580)
+        self.text_button("clear", "CLEAR", 78, 24, self.clear_log, "clear", fs=9,
+                         tip="Очистити журнал").place(x=1006, y=580)
 
         # Статус
         self.status = tk.Label(self.root, text="READY", fg=hx(ACCENT), bg=hx(BG),
