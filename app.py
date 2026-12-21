@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-CastScreen 1.2 — тёмный дашборд: зеркало Android + управление.
-Без водяного знака. Трей, подсказка INJECT_EVENTS, обновления с GitHub.
+CastScreen 1.3 — светлый стиль «вайрфрейм»: белые карточки, тонкие рамки,
+иконки у всех элементов. Зеркало Android + управление, без водяного знака.
 """
 
 import json
@@ -18,41 +18,32 @@ import urllib.request
 from tkinter import ttk, messagebox, scrolledtext
 
 import pystray
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1120, 740
 
-# Палитра
-BG_TOP = (10, 13, 20)
-BG_BOT = (18, 23, 34)
-CARD = "#161c28"
-CARD_SOLID = (22, 28, 40)
-BORDER = (42, 52, 70)
-INNER = "#0b1018"
-TILE = "#1b2331"
+# Палитра вайрфрейма
+BG = (244, 246, 248)
+GRID = (231, 234, 238)
+WHITE = (255, 255, 255)
+BORDER = (203, 209, 217)
+TEXT_HEX = "#1a1d21"
+MUTED_HEX = "#6b7280"
+INK = (26, 29, 33)
+MUTED = (107, 114, 128)
+ACCENT = (37, 99, 235)
+ACCENT_PALE = (235, 242, 255)
+DANGER = (220, 38, 38)
+GREEN = (16, 185, 129)
 
-TEXT = "#eef3f8"
-MUTED = "#8b9bb0"
-ORANGE = (255, 122, 69)
-PINK = (255, 77, 141)
-TEAL = (46, 230, 168)
-PURPLE = (160, 107, 255)
-BLUE = (74, 168, 255)
-RED = (255, 95, 109)
-YELLOW = (255, 209, 102)
-
-
-def hx(c):
-    return "#%02x%02x%02x" % c
-
-
-FONT = ("Segoe UI", 10)
-FONT_SMALL = ("Segoe UI", 9)
-FONT_BOLD = ("Segoe UI Semibold", 11)
+F_TITLE = ("Segoe UI Semibold", 26)
+F_BOLD = ("Segoe UI Semibold", 11)
+F_NORMAL = ("Segoe UI", 10)
+F_SMALL = ("Segoe UI", 9)
 
 
 def base_dir():
@@ -70,7 +61,7 @@ ICO = os.path.join(ROOT, "castscreen.ico")
 UPDATE_CONFIG = os.path.join(ROOT, "update_config.json")
 
 
-def pil_font(size, bold=False):
+def font(size, bold=False):
     path = r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf"
     try:
         return ImageFont.truetype(path, size)
@@ -78,24 +69,12 @@ def pil_font(size, bold=False):
         return ImageFont.load_default()
 
 
+def hx(c):
+    return "#%02x%02x%02x" % c
+
+
 def lerp(a, b, t):
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
-def round_rect(draw, box, radius, fill=None, outline=None, width=1):
-    draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
-
-
-def grad_rounded(w, h, c1, c2, radius=12):
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    for x in range(w):
-        t = x / max(w - 1, 1)
-        d.line([(x, 0), (x, h)], fill=lerp(c1, c2, t) + (255,))
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=radius, fill=255)
-    img.putalpha(mask)
-    return img
 
 
 def run_cmd(args, timeout=20):
@@ -123,6 +102,88 @@ def ver_tuple(s):
         return (0,)
 
 
+# ---------- Простые линейные иконки ----------
+def icon(d, kind, x, y, color, size=18):
+    """Рисует иконку с центром в (x, y)."""
+    c = color
+    w = 1 if size < 18 else 2
+    if kind == "refresh":
+        d.arc((x - 7, y - 7, x + 7, y + 7), 40, 330, fill=c, width=w)
+        d.polygon([(x + 8, y - 5), (x + 4, y - 8), (x + 7, y - 1)], fill=c)
+    elif kind == "help":
+        d.ellipse((x - 8, y - 8, x + 8, y + 8), outline=c, width=w)
+        d.text((x, y), "?", font=font(13, True), fill=c, anchor="mm")
+    elif kind == "update":
+        d.line((x, y + 8, x, y - 4), fill=c, width=w)
+        d.polygon([(x, y - 9), (x - 5, y - 3), (x + 5, y - 3)], fill=c)
+        d.line((x - 8, y + 8, x + 8, y + 8), fill=c, width=w)
+    elif kind == "tray":
+        d.rectangle((x - 8, y - 7, x + 8, y + 4), outline=c, width=w)
+        d.line((x - 4, y + 1, x, y + 5, x + 4, y + 1), fill=c, width=w)
+    elif kind == "quit":
+        d.line((x - 6, y - 6, x + 6, y + 6), fill=c, width=w)
+        d.line((x + 6, y - 6, x - 6, y + 6), fill=c, width=w)
+    elif kind == "sound":
+        d.polygon([(x - 8, y - 3), (x - 4, y - 3), (x + 1, y - 8),
+                   (x + 1, y + 8), (x - 4, y + 3), (x - 8, y + 3)], fill=c)
+        d.arc((x + 1, y - 5, x + 8, y + 5), 300, 60, fill=c, width=w)
+    elif kind == "control":
+        d.polygon([(x - 6, y - 8), (x + 6, y), (x, y + 1), (x + 3, y + 8)], fill=c)
+    elif kind == "ontop":
+        d.rectangle((x - 8, y - 6, x + 4, y + 4), outline=c, width=w)
+        d.rectangle((x - 3, y - 2, x + 9, y + 8), outline=c, width=w)
+    elif kind == "touch":
+        d.ellipse((x - 5, y - 6, x + 5, y + 4), outline=c, width=w)
+        d.line((x, y + 4, x, y + 9), fill=c, width=w)
+        d.line((x - 4, y + 8, x + 4, y + 8), fill=c, width=w)
+    elif kind == "phone":
+        d.rounded_rectangle((x - 6, y - 9, x + 6, y + 9), radius=3, outline=c, width=w)
+        d.line((x - 3, y - 6, x + 3, y - 6), fill=c, width=w)
+        d.ellipse((x - 1, y + 6, x + 1, y + 8), fill=c)
+    elif kind == "plug":
+        d.line((x - 8, y, x + 3, y), fill=c, width=w)
+        d.rectangle((x + 3, y - 4, x + 7, y + 4), outline=c, width=w)
+        d.line((x + 7, y - 2, x + 9, y - 2), fill=c, width=w)
+        d.line((x + 7, y + 2, x + 9, y + 2), fill=c, width=w)
+    elif kind == "wifi":
+        d.arc((x - 9, y - 5, x + 9, y + 9), 200, 340, fill=c, width=w)
+        d.arc((x - 5, y - 1, x + 5, y + 7), 200, 340, fill=c, width=w)
+        d.ellipse((x - 2, y + 4, x + 2, y + 8), fill=c)
+    elif kind == "sliders":
+        for dy in (-5, 0, 5):
+            d.line((x - 8, y + dy, x + 8, y + dy), fill=c, width=w)
+            d.ellipse((x + 2, y + dy - 3, x + 8, y + dy + 3), outline=c, width=w)
+    elif kind == "list":
+        for dy in (-5, 0, 5):
+            d.ellipse((x - 7, y + dy - 2, x - 3, y + dy + 2), fill=c)
+            d.line((x, y + dy, x + 8, y + dy), fill=c, width=w)
+    elif kind == "clear":
+        d.rectangle((x - 6, y - 4, x + 6, y + 8), outline=c, width=w)
+        d.line((x - 8, y - 4, x + 8, y - 4), fill=c, width=w)
+        d.line((x - 2, y - 7, x + 2, y - 7), fill=c, width=w)
+    elif kind == "play":
+        d.polygon([(x - 5, y - 8), (x + 8, y), (x - 5, y + 8)], fill=c)
+    elif kind == "stop":
+        d.rectangle((x - 7, y - 7, x + 7, y + 7), fill=c)
+    elif kind == "check":
+        d.line((x - 6, y, x - 1, y + 5, x + 7, y - 6), fill=c, width=2)
+    elif kind == "service":
+        d.ellipse((x - 7, y - 7, x + 3, y + 3), outline=c, width=w)
+        d.line((x + 2, y + 2, x + 8, y + 8), fill=c, width=w)
+    elif kind == "monitor":
+        d.rectangle((x - 8, y - 7, x + 8, y + 5), outline=c, width=w)
+        d.line((x - 3, y + 5, x + 3, y + 5), fill=c, width=w)
+        d.line((x, y + 5, x, y + 8), fill=c, width=w)
+    elif kind == "gauge":
+        d.arc((x - 8, y - 8, x + 8, y + 8), 150, 390, fill=c, width=w)
+        d.line((x, y, x + 5, y - 5), fill=c, width=w)
+    elif kind == "bar":
+        for i, hh in enumerate((4, 7, 10, 13)):
+            d.rectangle((x - 8 + i * 5, y + 6 - hh, x - 5 + i * 5, y + 6), fill=c)
+    else:
+        d.ellipse((x - 4, y - 4, x + 4, y + 4), outline=c, width=w)
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -132,10 +193,10 @@ class App:
         self.devices = []
         self.after_id = None
         self.icon = None
-        self.tray_thread = None
         self.inject_reported = False
         self.update_busy = False
         self.imgs = {}
+
         self.mode = tk.StringVar(value="usb")
         self.ctrl_var = tk.BooleanVar(value=True)
         self.sound_var = tk.BooleanVar(value=True)
@@ -149,7 +210,7 @@ class App:
         root.title(f"{APP_NAME} {APP_VERSION} — Android Mirror")
         root.geometry(f"{W}x{H}")
         root.resizable(False, False)
-        root.configure(bg="#0e131c")
+        root.configure(bg=hx(BG))
         root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
 
         self.build_background()
@@ -159,188 +220,199 @@ class App:
         self.refresh_devices()
         self.pump_log()
 
-    # ---------- Фон ----------
-    def build_background(self):
-        img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-        d = ImageDraw.Draw(img)
-        for y in range(H):
-            t = y / max(H - 1, 1)
-            d.line([(0, y), (W, y)], fill=lerp(BG_TOP, BG_BOT, t) + (255,))
+    # ---------- Фон і картки ----------
+    def card(self, d, box):
+        x0, y0, x1, y1 = box
+        d.rounded_rectangle((x0, y0 + 2, x1, y1 + 2), radius=8, fill=(222, 226, 232))
+        d.rounded_rectangle(box, radius=8, fill=WHITE, outline=BORDER, width=1)
 
-        # М'які неонові плями
-        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        gd = ImageDraw.Draw(glow)
-        gd.ellipse((-120, -140, 360, 260), fill=ORANGE + (46,))
-        gd.ellipse((820, 420, 1250, 860), fill=TEAL + (34,))
-        gd.ellipse((360, -180, 820, 180), fill=PURPLE + (26,))
-        glow = glow.filter(ImageFilter.GaussianBlur(78))
-        img = Image.alpha_composite(img, glow)
+    def header(self, d, x, y, kind, text):
+        icon(d, kind, x + 8, y + 8, ACCENT, 16)
+        d.text((x + 22, y), text, font=font(12, True), fill=INK)
+        d.line((x + 22, y + 18, x + 210, y + 18), fill=(232, 235, 239), width=1)
+
+    def build_background(self):
+        img = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(img)
+        for x in range(0, W, 40):
+            d.line((x, 0, x, H), fill=GRID, width=1)
+        for y in range(0, H, 40):
+            d.line((0, y, W, y), fill=GRID, width=1)
 
         # Картки
-        cards = [
-            (20, 150, 380, 386, ORANGE),
-            (20, 402, 380, 596, BLUE),
-            (20, 612, 380, 724, PURPLE),
-            (396, 150, 1100, 246, ORANGE),
-            (396, 262, 1100, 412, TEAL),
-            (396, 428, 1100, 548, PURPLE),
-            (396, 564, 1100, 724, BLUE),
-        ]
-        for card in cards:
-            box, accent = card[:4], card[4]
-            round_rect(d, box, 16, fill=CARD_SOLID + (236,), outline=BORDER + (255,), width=1)
-            d.rounded_rectangle((box[0] + 14, box[1] + 10, box[0] + 46, box[1] + 13),
-                                radius=1, fill=accent + (255,))
+        for box in [(20, 150, 380, 386), (20, 402, 380, 596), (20, 612, 380, 724),
+                    (396, 150, 1100, 246), (396, 262, 1100, 412),
+                    (396, 428, 1100, 548), (396, 564, 1100, 724)]:
+            self.card(d, box)
 
-        # Внутрішні панелі
-        round_rect(d, (36, 190, 364, 330), 10, fill=(11, 16, 24) + (255,), outline=(34, 43, 58) + (255,))
-        for x in (412, 640, 868):
-            round_rect(d, (x, 306, x + 216, 396), 12, fill=(27, 35, 49) + (255,), outline=(40, 51, 68) + (255,))
-            d.rounded_rectangle((x + 12, 306, x + 204, 309), radius=1, fill=TEAL + (255,))
-        d.rounded_rectangle((640 + 12, 306, 640 + 204, 309), radius=1, fill=PURPLE + (255,))
-        d.rounded_rectangle((868 + 12, 306, 868 + 204, 309), radius=1, fill=ORANGE + (255,))
-        round_rect(d, (412, 610, 1084, 710), 10, fill=(11, 16, 24) + (255,), outline=(34, 43, 58) + (255,))
-
-        # Заголовок
-        f_title = pil_font(27, True)
-        d.text((28, 18), "CAST", font=f_title, fill=TEXT)
-        tw = d.textlength("CAST", font=f_title)
-        d.text((28 + tw, 18), "SCREEN", font=f_title, fill=TEAL)
-        d.text((30, 57), "ANDROID MIRROR  /  CONTROL  /  NO WATERMARK",
-               font=pil_font(11), fill=MUTED)
-        d.line((28, 134, 1092, 134), fill=(38, 48, 64) + (255,), width=1)
-
-        #>Chips
-        self.draw_chip(d, 830, 30, f"v{APP_VERSION}", TEAL)
-        self.draw_chip(d, 896, 30, "SCRCPY 5.1", PURPLE)
-        self.draw_chip(d, 998, 30, "NO WATERMARK", ORANGE)
+        # Шапка
+        f = font(26, True)
+        d.text((28, 16), "CAST", font=f, fill=INK)
+        d.text((28 + d.textlength("CAST", font=f), 16), "SCREEN", font=f, fill=ACCENT)
+        d.text((30, 54), "ANDROID MIRROR  /  CONTROL  /  NO WATERMARK", font=font(11), fill=MUTED)
+        d.line((28, 132, 1092, 132), fill=BORDER, width=1)
+        self.chip(d, 830, 30, f"v{APP_VERSION}", ACCENT)
+        self.chip(d, 896, 30, "SCRCPY 5.1", INK)
+        self.chip(d, 998, 30, "NO WATERMARK", GREEN)
 
         # Заголовки карток
-        hf = pil_font(12, True)
-        for text, x, y, color in [
-            ("DEVICES", 36, 162, ORANGE),
-            ("CONNECTION", 36, 414, BLUE),
-            ("SERVICE", 36, 624, PURPLE),
-            ("OUTPUT QUALITY", 412, 276, TEAL),
-            ("CONTROL & AUDIO", 412, 442, PURPLE),
-            ("ACTIVITY LOG", 412, 578, BLUE),
-        ]:
-            d.text((x, y), text, font=hf, fill=color)
+        self.header(d, 36, 162, "phone", "DEVICES")
+        self.header(d, 36, 414, "plug", "CONNECTION")
+        self.header(d, 36, 624, "service", "SERVICE")
+        self.header(d, 412, 276, "sliders", "OUTPUT QUALITY")
+        self.header(d, 412, 442, "control", "CONTROL & AUDIO")
+        self.header(d, 412, 578, "list", "ACTIVITY LOG")
 
-        # Статичні підписи
-        sf = pil_font(10)
-        d.text((36, 492), "ADDRESS", font=sf, fill=MUTED)
-        for x, label in [(412, "RESOLUTION"), (640, "FRAME RATE"), (868, "BITRATE")]:
-            d.text((x + 14, 316), label, font=sf, fill=MUTED)
-        for x, label in [(412, "CONTROL"), (592, "SOUND"), (772, "ON TOP"), (952, "TOUCHES")]:
-            d.text((x, 474), label, font=pil_font(10, True), fill=TEXT)
+        # Внутрішні панелі
+        d.rounded_rectangle((36, 190, 364, 330), radius=4, fill=(250, 251, 252), outline=BORDER, width=1)
+        d.line((36, 216, 364, 216), fill=(226, 230, 235), width=1)
+        for x in (412, 640, 868):
+            d.rounded_rectangle((x, 306, x + 216, 396), radius=6,
+                                fill=(249, 250, 252), outline=(220, 225, 231), width=1)
+        d.rounded_rectangle((412, 610, 1084, 710), radius=4,
+                            fill=(250, 251, 252), outline=BORDER, width=1)
 
-        # Декоративні крапки в шапці
-        for i, c in enumerate([ORANGE, YELLOW, TEAL, PURPLE, RED]):
-            d.ellipse((312 + i * 16, 40, 320 + i * 16, 48), fill=c + (220,))
+        # Підписи
+        d.text((36, 492), "ADDRESS", font=font(10, True), fill=MUTED)
+        icon(d, "plug", 26, 501, MUTED, 14)
+        for x, label, kind in [(412, "RESOLUTION", "monitor"), (640, "FRAME RATE", "gauge"),
+                               (868, "BITRATE", "bar")]:
+            icon(d, kind, x + 12, 324, MUTED, 14)
+            d.text((x + 26, 316), label, font=font(10), fill=MUTED)
+        for x, label, kind in [(412, "CONTROL", "control"), (592, "SOUND", "sound"),
+                               (772, "ON TOP", "ontop"), (952, "TOUCHES", "touch")]:
+            icon(d, kind, x, 474, INK, 15)
+            d.text((x + 20, 466), label, font=font(10, True), fill=INK)
 
-        self.bg_photo = ImageTk.PhotoImage(img.convert("RGB"))
+        self.bg_photo = ImageTk.PhotoImage(img)
         tk.Label(self.root, image=self.bg_photo, bd=0).place(x=0, y=0)
 
-    def draw_chip(self, draw, x, y, text, color):
-        f = pil_font(10, True)
-        w = int(draw.textlength(text, font=f)) + 20
-        round_rect(draw, (x, y, x + w, y + 24), 12, fill=(30, 38, 52) + (255,),
-                   outline=color + (255,), width=1)
-        draw.text((x + 10, y + 6), text, font=f, fill=color + (255,))
+    def chip(self, d, x, y, text, color):
+        f = font(10, True)
+        w = int(d.textlength(text, font=f)) + 22
+        d.rounded_rectangle((x, y, x + w, y + 24), radius=12, fill=WHITE, outline=color, width=1)
+        d.text((x + 11, y + 6), text, font=f, fill=color)
 
-    # ---------- Генерація кнопок ----------
-    def photo(self, key, pil_img):
-        self.imgs[key] = ImageTk.PhotoImage(pil_img)
+    # ---------- Генерація елементів ----------
+    def photo(self, key, pil):
+        self.imgs[key] = ImageTk.PhotoImage(pil.convert("RGBA"))
         return self.imgs[key]
 
-    def icon_button(self, key, glyph, color, cmd=None):
-        base = grad_rounded(46, 46, color, tuple(int(c * 0.62) for c in color), 23)
-        d = ImageDraw.Draw(base)
-        d.text((23, 22), glyph, font=pil_font(19, True), fill=(255, 255, 255), anchor="mm")
-        self.photo(key + "_n", base)
-        light = grad_rounded(46, 46, tuple(min(255, int(c * 1.18)) for c in color), color, 23)
-        d2 = ImageDraw.Draw(light)
-        d2.text((23, 22), glyph, font=pil_font(19, True), fill=(255, 255, 255), anchor="mm")
-        self.photo(key + "_h", light)
-        lbl = tk.Label(self.root, image=self.imgs[key + "_n"], bd=0, cursor="hand2")
-        lbl.bind("<Enter>", lambda e: lbl.configure(image=self.imgs[key + "_h"]))
-        lbl.bind("<Leave>", lambda e: lbl.configure(image=self.imgs[key + "_n"]))
-        if cmd:
-            lbl.bind("<Button-1>", lambda e: cmd())
-        return lbl
+    def button_pil(self, text, w, h, icon_kind=None, dark=False, danger=False, hover=False):
+        if danger:
+            bg = (234, 218, 218) if hover else (250, 240, 240)
+            fg = DANGER
+            border = DANGER
+        elif dark:
+            bg = (48, 55, 66) if hover else (26, 29, 33)
+            fg = WHITE
+            border = (26, 29, 33)
+        else:
+            bg = (232, 236, 241) if hover else WHITE
+            fg = INK
+            border = BORDER
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=7, fill=bg, outline=border, width=1)
+        tx = w // 2
+        if icon_kind:
+            icon(d, icon_kind, 16, h // 2, fg, 16)
+            tw = d.textlength(text, font=font(11, True))
+            tx = (w + 14) // 2
+            d.text((tx, h // 2), text, font=font(11, True), fill=fg, anchor="lm")
+        else:
+            d.text((tx, h // 2), text, font=font(11, True), fill=fg, anchor="mm")
+        return img
 
-    def text_button(self, key, text, w, h, c1, c2, cmd, font_size=11):
-        base = grad_rounded(w, h, c1, c2, 10)
-        d = ImageDraw.Draw(base)
-        d.text((w // 2, h // 2), text, font=pil_font(font_size, True), fill=(255, 255, 255), anchor="mm")
-        self.photo(key + "_n", base)
-        light = grad_rounded(w, h, tuple(min(255, int(c * 1.15)) for c in c1),
-                             tuple(min(255, int(c * 1.15)) for c in c2), 10)
-        ImageDraw.Draw(light).text((w // 2, h // 2), text, font=pil_font(font_size, True),
-                                   fill=(255, 255, 255), anchor="mm")
-        self.photo(key + "_h", light)
+    def text_button(self, key, text, w, h, cmd, icon_kind=None, dark=False, danger=False, fs=11):
+        self.photo(key + "_n", self.button_pil(text, w, h, icon_kind, dark, danger, False))
+        self.photo(key + "_h", self.button_pil(text, w, h, icon_kind, dark, danger, True))
         lbl = tk.Label(self.root, image=self.imgs[key + "_n"], bd=0, cursor="hand2")
         lbl.bind("<Enter>", lambda e: lbl.configure(image=self.imgs[key + "_h"]))
         lbl.bind("<Leave>", lambda e: lbl.configure(image=self.imgs[key + "_n"]))
         lbl.bind("<Button-1>", lambda e: cmd())
         return lbl
 
-    def toggle_image(self, key, on):
-        w, h = 52, 28
-        color = TEAL if on else (54, 66, 84)
-        img = grad_rounded(w, h, color, tuple(int(c * 0.8) for c in color), 14)
+    def icon_button(self, key, kind, cmd):
+        def make(hover):
+            img = Image.new("RGBA", (44, 44), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.rounded_rectangle((0, 0, 43, 43), radius=8,
+                                fill=(232, 236, 241) if hover else WHITE, outline=BORDER, width=1)
+            icon(d, kind, 22, 22, ACCENT, 18)
+            return img
+        self.photo(key + "_n", make(False))
+        self.photo(key + "_h", make(True))
+        lbl = tk.Label(self.root, image=self.imgs[key + "_n"], bd=0, cursor="hand2")
+        lbl.bind("<Enter>", lambda e: lbl.configure(image=self.imgs[key + "_h"]))
+        lbl.bind("<Leave>", lambda e: lbl.configure(image=self.imgs[key + "_n"]))
+        lbl.bind("<Button-1>", lambda e: cmd())
+        return lbl
+
+    def toggle_pil(self, on):
+        img = Image.new("RGBA", (52, 26), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        cx = 38 if on else 14
-        d.ellipse((cx - 10, 4, cx + 10, 24), fill=(255, 255, 255, 255))
-        self.photo(key, img)
-        return self.imgs[key]
-
-    def segmented_image(self, key, active):
-        if active == "usb":
-            first, second = ORANGE, (40, 50, 66)
+        if on:
+            d.rounded_rectangle((0, 0, 51, 25), radius=12, fill=ACCENT_PALE, outline=ACCENT, width=1)
+            d.ellipse((29, 4, 47, 22), fill=ACCENT)
         else:
-            first, second = (40, 50, 66), ORANGE
-        img = Image.new("RGBA", (328, 34), (0, 0, 0, 0))
-        for i, (label, color) in enumerate([("USB CABLE", first), ("WI-FI", second)]):
-            x = i * 164
-            piece = grad_rounded(160, 34, color, tuple(int(c * 0.7) for c in color), 9)
-            img.alpha_composite(piece, (x, 0))
-            ImageDraw.Draw(img).text((x + 80, 17), label, font=pil_font(10, True),
-                                     fill=(255, 255, 255), anchor="mm")
-        self.photo(key, img)
-        return self.imgs[key]
+            d.rounded_rectangle((0, 0, 51, 25), radius=12, fill=(245, 247, 249), outline=BORDER, width=1)
+            d.ellipse((4, 4, 22, 22), fill=(160, 168, 178))
+        return img
 
-    # ---------- Інтерфейс ----------
+    def segmented_pil(self, active):
+        img = Image.new("RGBA", (328, 34), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        for i, (label, kind, on) in enumerate([("USB CABLE", "plug", active == "usb"),
+                                                ("WI-FI", "wifi", active == "wifi")]):
+            x = i * 164
+            bg = ACCENT_PALE if on else WHITE
+            border = ACCENT if on else BORDER
+            d.rounded_rectangle((x, 0, x + 158, 33), radius=7, fill=bg, outline=border, width=1)
+            icon(d, kind, x + 18, 17, ACCENT if on else MUTED, 15)
+            d.text((x + 34, 17), label, font=font(10, True),
+                   fill=ACCENT if on else MUTED, anchor="lm")
+        return img
+
+    def start_pil(self, running):
+        img = Image.new("RGBA", (704, 96), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        if running:
+            d.rounded_rectangle((0, 0, 703, 95), radius=8, fill=(250, 240, 240), outline=DANGER, width=2)
+            icon(d, "stop", 250, 38, DANGER, 22)
+            d.text((274, 38), "STOP MIRRORING", font=font(23, True), fill=DANGER, anchor="lm")
+            sub = "CLICK TO END SESSION"
+        else:
+            d.rounded_rectangle((0, 0, 703, 95), radius=8, fill=INK, outline=INK, width=1)
+            icon(d, "play", 232, 38, WHITE, 22)
+            d.text((256, 38), "START MIRRORING", font=font(23, True), fill=WHITE, anchor="lm")
+            sub = "USB / WI-FI  •  CONTROL  •  NO WATERMARK"
+        d.text((352, 72), sub, font=font(10), fill=MUTED if running else (190, 198, 208), anchor="mm")
+        return img
+
+    # ---------- UI ----------
     def build_ui(self):
         s = ttk.Style()
         s.theme_use("clam")
-        s.configure("Treeview", background=INNER, fieldbackground=INNER, foreground=TEXT,
-                    rowheight=27, font=FONT_SMALL, borderwidth=0)
-        s.configure("Treeview.Heading", background="#1b2331", foreground=MUTED,
-                    font=FONT_SMALL, borderwidth=0)
-        s.map("Treeview", background=[("selected", "#254a48")], foreground=[("selected", TEXT)])
-        s.configure("TEntry", fieldbackground=INNER, foreground=TEXT,
-                    insertcolor=TEXT, bordercolor="#2a3446")
-        s.configure("TCombobox", fieldbackground="#1b2331", foreground=TEXT,
-                    background="#1b2331", bordercolor="#2a3446", arrowcolor=TEXT)
-        s.map("TCombobox",
-              fieldbackground=[("readonly", "#1b2331"), ("focus", "#1b2331"), ("disabled", "#1b2331")],
-              foreground=[("readonly", TEXT), ("focus", TEXT), ("disabled", MUTED)])
-        s.map("TEntry", fieldbackground=[("focus", INNER), ("disabled", INNER)],
-              foreground=[("focus", TEXT), ("disabled", MUTED)])
-        self.root.option_add("*TCombobox*Listbox.background", "#1b2331")
-        self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
-        self.root.option_add("*TCombobox*Listbox.selectBackground", hx(TEAL))
-        self.root.option_add("*TCombobox*Listbox.selectForeground", "#08170f")
+        s.configure("Treeview", background="#fafbfc", fieldbackground="#fafbfc",
+                    foreground=TEXT_HEX, rowheight=27, font=F_SMALL, borderwidth=0)
+        s.configure("Treeview.Heading", background="#eef1f5", foreground=TEXT_HEX,
+                    font=F_SMALL, borderwidth=1)
+        s.map("Treeview", background=[("selected", hx(ACCENT_PALE))], foreground=[("selected", TEXT_HEX)])
+        s.configure("TCombobox", fieldbackground="#ffffff", foreground=TEXT_HEX,
+                    background="#ffffff", bordercolor=hx(BORDER), arrowcolor=hx(INK))
+        s.map("TCombobox", fieldbackground=[("readonly", "#ffffff")], foreground=[("readonly", TEXT_HEX)])
+        self.root.option_add("*TCombobox*Listbox.background", "#ffffff")
+        self.root.option_add("*TCombobox*Listbox.foreground", TEXT_HEX)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", hx(ACCENT_PALE))
+        self.root.option_add("*TCombobox*Listbox.selectForeground", TEXT_HEX)
 
         # Верхні іконки
-        self.icon_button("refresh", "⟳", TEAL, self.refresh_devices).place(x=28, y=92)
-        self.icon_button("help", "?", PURPLE, self.show_help).place(x=84, y=92)
-        self.icon_button("update", "⬆", ORANGE, self.check_updates).place(x=140, y=92)
-        self.icon_button("tray", "▣", BLUE, self.hide_to_tray).place(x=196, y=92)
-        self.icon_button("quit", "✕", RED, self.quit_app).place(x=252, y=92)
+        self.icon_button("refresh", "refresh", self.refresh_devices).place(x=28, y=92)
+        self.icon_button("help", "help", self.show_help).place(x=82, y=92)
+        self.icon_button("update", "update", self.check_updates).place(x=136, y=92)
+        self.icon_button("tray", "tray", self.hide_to_tray).place(x=190, y=92)
+        self.icon_button("quit", "quit", self.quit_app).place(x=244, y=92)
 
         # Пристрої
         self.tree = ttk.Treeview(self.root, columns=("dev", "state"), show="headings", height=5)
@@ -351,100 +423,82 @@ class App:
         self.tree.place(x=36, y=190, width=328, height=140)
         self.tree.bind("<<TreeviewSelect>>", self.on_select_device)
         self.dev_hint = tk.Label(self.root, text="Підключи телефон по USB і натисни ⟳",
-                                 fg=MUTED, bg=INNER, font=FONT_SMALL, wraplength=320, justify="left")
+                                 fg=MUTED_HEX, bg="#fafbfc", font=F_SMALL, wraplength=320, justify="left")
         self.dev_hint.place(x=36, y=336, width=320)
 
         # Підключення
-        self.seg = tk.Label(self.root, image=self.segmented_image("seg", "usb"), bd=0, cursor="hand2")
+        self.photo("seg", self.segmented_pil("usb"))
+        self.seg = tk.Label(self.root, image=self.imgs["seg"], bd=0, cursor="hand2")
         self.seg.place(x=36, y=444)
         self.seg.bind("<Button-1>", self.toggle_mode)
-        self.ip_entry = tk.Entry(self.root, textvariable=self.ip_var, bg=INNER, fg=TEXT,
-                                 insertbackground=TEXT, bd=0, relief="flat", font=FONT_SMALL,
-                                 disabledbackground=INNER, disabledforeground=MUTED)
-        self.ip_entry.place(x=110, y=488, width=250)
+        self.ip_entry = tk.Entry(self.root, textvariable=self.ip_var, bg="#fafbfc", fg=TEXT_HEX,
+                                 insertbackground=hx(INK), bd=1, relief="solid", font=F_SMALL,
+                                 disabledbackground="#fafbfc", disabledforeground=MUTED_HEX)
+        self.ip_entry.place(x=110, y=488, width=250, height=26)
         self.ip_entry.configure(state="disabled")
-        self.text_button("connect", "CONNECT", 158, 32, TEAL, (20, 140, 110), self.wifi_connect).place(x=36, y=526)
-        self.text_button("disconnect", "DISCONNECT", 158, 32, (70, 82, 104), (50, 60, 78), self.wifi_disconnect).place(x=202, y=526)
+        self.text_button("connect", "CONNECT", 158, 32, self.wifi_connect, "plug").place(x=36, y=526)
+        self.text_button("disconnect", "DISCONNECT", 158, 32, self.wifi_disconnect, "quit").place(x=202, y=526)
 
         # Сервіс
-        self.text_button("upd2", "UPDATE", 104, 30, ORANGE, (170, 60, 50), self.check_updates, 10).place(x=36, y=656)
-        self.text_button("adb", "CHECK ADB", 104, 30, PURPLE, (95, 60, 160), self.check_binaries_verbose, 10).place(x=148, y=656)
-        self.text_button("tray2", "TO TRAY", 104, 30, BLUE, (40, 90, 150), self.hide_to_tray, 10).place(x=260, y=656)
+        self.text_button("upd2", "UPDATE", 104, 30, self.check_updates, "update").place(x=36, y=656)
+        self.text_button("adb", "ADB", 104, 30, self.check_binaries_verbose, "check").place(x=148, y=656)
+        self.text_button("tray2", "TO TRAY", 104, 30, self.hide_to_tray, "tray").place(x=260, y=656)
 
-        # Головна кнопка
-        self.start_img_key = "start_n"
-        self.make_start_button(False)
+        # Старт
+        self.photo("start_n", self.start_pil(False))
+        self.photo("start_r", self.start_pil(True))
         self.start_lbl = tk.Label(self.root, image=self.imgs["start_n"], bd=0, cursor="hand2")
         self.start_lbl.place(x=396, y=150)
         self.start_lbl.bind("<Button-1>", lambda e: self.toggle_mirror())
 
-        # Плитки якості
-        self.res_lbl = self.stat_label("res", "1080p", 412)
-        self.fps_lbl = self.stat_label("fps", "60", 640)
-        self.quality_lbl = self.stat_label("quality", "HIGH", 868)
-        self.res_combo = ttk.Combobox(self.root, textvariable=self.res_var, state="readonly", width=18,
+        # Плитки
+        self.res_lbl = self.stat_label("1080p", 412)
+        self.fps_lbl = self.stat_label("60", 640)
+        self.quality_lbl = self.stat_label("HIGH", 868)
+        self.res_combo = ttk.Combobox(self.root, textvariable=self.res_var, state="readonly",
                                       values=["NATIVE", "720p", "1080p", "1440p"])
-        self.res_combo.place(x=424, y=366, width=192)
-        self.fps_combo = ttk.Combobox(self.root, textvariable=self.fps_var, state="readonly", width=12,
+        self.res_combo.place(x=424, y=364, width=192)
+        self.fps_combo = ttk.Combobox(self.root, textvariable=self.fps_var, state="readonly",
                                       values=["30", "60", "90", "120"])
-        self.fps_combo.place(x=652, y=366, width=192)
-        self.q_combo = ttk.Combobox(self.root, textvariable=self.quality_var, state="readonly", width=12,
+        self.fps_combo.place(x=652, y=364, width=192)
+        self.q_combo = ttk.Combobox(self.root, textvariable=self.quality_var, state="readonly",
                                     values=["LOW", "MEDIUM", "HIGH", "MAX"])
-        self.q_combo.place(x=880, y=366, width=192)
-        for var, lbl, mapping in [
-            (self.res_var, self.res_lbl, None),
-            (self.fps_var, self.fps_lbl, None),
-            (self.quality_var, self.quality_lbl, None),
-        ]:
+        self.q_combo.place(x=880, y=364, width=192)
+        for var in (self.res_var, self.fps_var, self.quality_var):
             var.trace_add("write", lambda *a: self.update_stats())
 
-        # Тогли
+        # Тумблери
         self.toggles = {}
-        for key, var, x in [
-            ("ctrl", self.ctrl_var, 412),
-            ("sound", self.sound_var, 592),
-            ("top", self.top_var, 772),
-            ("touch", self.touch_var, 952),
-        ]:
-            lbl = tk.Label(self.root, image=self.toggle_image("tog_" + key, var.get()), bd=0, cursor="hand2")
-            lbl.place(x=x, y=498)
+        for key, var, x in [("ctrl", self.ctrl_var, 412), ("sound", self.sound_var, 592),
+                            ("top", self.top_var, 772), ("touch", self.touch_var, 952)]:
+            self.photo("tog_" + key, self.toggle_pil(var.get()))
+            lbl = tk.Label(self.root, image=self.imgs["tog_" + key], bd=0, cursor="hand2")
+            lbl.place(x=x, y=494)
             lbl.bind("<Button-1>", lambda e, v=var, k=key: self.flip_toggle(v, k))
             self.toggles[key] = lbl
 
         # Лог
-        self.log = scrolledtext.ScrolledText(self.root, height=5, wrap="word", bg=INNER, fg="#9fb0c4",
-                                             font=("Consolas", 9), insertbackground=TEXT,
-                                             relief="flat", borderwidth=0, padx=8, pady=6)
+        self.log = scrolledtext.ScrolledText(self.root, height=5, wrap="word", bg="#fafbfc",
+                                             fg=TEXT_HEX, font=("Consolas", 9), insertbackground=hx(INK),
+                                             relief="flat", borderwidth=1, padx=8, pady=6)
         self.log.configure(state="disabled")
         self.log.place(x=412, y=610, width=672, height=100)
-        self.text_button("clear", "CLEAR", 70, 22, (70, 82, 104), (50, 60, 78), self.clear_log, 9).place(x=1014, y=580)
+        self.text_button("clear", "CLEAR", 78, 24, self.clear_log, "clear", fs=9).place(x=1006, y=580)
 
         # Статус
-        self.status = tk.Label(self.root, text="READY", fg=hx(TEAL), bg="#141925", font=FONT_SMALL, anchor="w")
+        self.status = tk.Label(self.root, text="READY", fg=hx(ACCENT), bg=hx(BG),
+                               font=F_SMALL, anchor="w")
         self.status.place(x=28, y=714, width=560)
-        self.bin_status = tk.Label(self.root, text="", fg=MUTED, bg="#141925", font=FONT_SMALL, anchor="e")
+        self.bin_status = tk.Label(self.root, text="", fg=MUTED_HEX, bg=hx(BG),
+                                   font=F_SMALL, anchor="e")
         self.bin_status.place(x=760, y=714, width=332)
-
         self.update_stats()
 
-    def stat_label(self, key, text, x):
-        lbl = tk.Label(self.root, text=text, fg=TEXT, bg=TILE, font=("Segoe UI Semibold", 17))
-        lbl.place(x=x + 14, y=340, width=188)
+    def stat_label(self, text, x):
+        lbl = tk.Label(self.root, text=text, fg=TEXT_HEX, bg="#f9fafc",
+                       font=("Segoe UI Semibold", 18))
+        lbl.place(x=x + 14, y=338, width=188)
         return lbl
-
-    def make_start_button(self, running):
-        if running:
-            c1, c2, text, sub = RED, (180, 50, 70), "■  STOP MIRRORING", "CLICK TO END SESSION"
-            key = "start_r"
-        else:
-            c1, c2, text, sub = ORANGE, PINK, "▶  START MIRRORING", "USB / WI-FI  •  CONTROL  •  NO WATERMARK"
-            key = "start_n"
-        img = grad_rounded(704, 96, c1, c2, 16)
-        d = ImageDraw.Draw(img)
-        d.text((352, 38), text, font=pil_font(24, True), fill=(255, 255, 255), anchor="mm")
-        d.text((352, 70), sub, font=pil_font(10), fill=(255, 255, 255, 190), anchor="mm")
-        self.photo(key, img)
-        self.start_img_key = key
 
     def update_stats(self):
         self.res_lbl.configure(text=self.res_var.get())
@@ -453,11 +507,13 @@ class App:
 
     def flip_toggle(self, var, key):
         var.set(not var.get())
-        self.toggles[key].configure(image=self.toggle_image("tog_" + key, var.get()))
+        self.photo("tog_" + key, self.toggle_pil(var.get()))
+        self.toggles[key].configure(image=self.imgs["tog_" + key])
 
     def toggle_mode(self, _event=None):
         self.mode.set("wifi" if self.mode.get() == "usb" else "usb")
-        self.seg.configure(image=self.segmented_image("seg", self.mode.get()))
+        self.imgs["seg"] = ImageTk.PhotoImage(self.segmented_pil(self.mode.get()).convert("RGBA"))
+        self.seg.configure(image=self.imgs["seg"])
         self.ip_entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
 
     # ---------- Трей ----------
@@ -465,14 +521,13 @@ class App:
         try:
             image = Image.open(ICO).convert("RGBA")
         except Exception:  # noqa: BLE001
-            image = Image.new("RGBA", (64, 64), TEAL + (255,))
+            image = Image.new("RGBA", (64, 64), ACCENT + (255,))
         menu = pystray.Menu(
             pystray.MenuItem("Show window", self.tray_show, default=True),
             pystray.MenuItem("Quit completely", self.tray_quit),
         )
         self.icon = pystray.Icon(APP_NAME, image, f"{APP_NAME} — Android Mirror", menu)
-        self.tray_thread = threading.Thread(target=self.icon.run, daemon=True)
-        self.tray_thread.start()
+        threading.Thread(target=self.icon.run, daemon=True).start()
 
     def tray_show(self, *_):
         self.root.after(0, self.show_window)
@@ -487,7 +542,7 @@ class App:
 
     def hide_to_tray(self):
         self.root.withdraw()
-        self.set_status("HIDDEN TO TRAY", TEAL)
+        self.set_status("HIDDEN TO TRAY", ACCENT)
 
     def quit_app(self):
         if self.mirror_running():
@@ -501,7 +556,7 @@ class App:
             self.root.after_cancel(self.after_id)
         self.root.destroy()
 
-    # ---------- Загальне ----------
+    # ---------- Утиліти ----------
     def log_line(self, text):
         self.log.configure(state="normal")
         self.log.insert("end", text.rstrip() + "\n")
@@ -513,13 +568,13 @@ class App:
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
 
-    def set_status(self, text, color=TEAL):
-        self.status.configure(text=text, fg=hx(color) if isinstance(color, tuple) else color)
+    def set_status(self, text, color=ACCENT):
+        self.status.configure(text=text, fg=hx(color))
 
     def check_binaries(self):
         ok = os.path.isfile(SCRCPY) and os.path.isfile(ADB)
         self.bin_status.configure(text=f"scrcpy {SCRCPY_VERSION} • adb OK" if ok else "MISSING BINARIES",
-                                  fg=MUTED if ok else hx(RED))
+                                  fg=MUTED_HEX if ok else hx(DANGER))
         return ok
 
     def check_binaries_verbose(self):
@@ -541,7 +596,7 @@ class App:
         self.devices = []
         if code != 0:
             self.log_line("[adb] " + out)
-            self.set_status("ADB ERROR", RED)
+            self.set_status("ADB ERROR", DANGER)
             return
         for line in out.splitlines()[1:]:
             line = line.strip()
@@ -564,15 +619,15 @@ class App:
         count = sum(1 for _, s, _ in self.devices if s == "device")
         if count == 0:
             self.dev_hint.configure(text="Телефон не знайдено. Увімкни USB debugging і натисни ⟳")
-            self.set_status("NO DEVICES", RED)
+            self.set_status("NO DEVICES", DANGER)
         else:
             self.dev_hint.configure(text=f"Знайдено пристроїв: {count}. Обери потрібний у списку.")
-            self.set_status(f"DEVICES READY: {count}", TEAL)
+            self.set_status(f"DEVICES READY: {count}", ACCENT)
 
     def on_select_device(self, _event=None):
         sel = self.selected_serial()
         if sel:
-            self.set_status("SELECTED: " + sel, TEAL)
+            self.set_status("SELECTED: " + sel, ACCENT)
 
     def selected_serial(self):
         cur = self.tree.selection()
@@ -605,7 +660,7 @@ class App:
         self.log_line(out or ("done" if code == 0 else "error"))
         self.refresh_devices()
         if code == 0 and ("connected" in out.lower() or "already" in out.lower()):
-            self.set_status("WIFI CONNECTED", TEAL)
+            self.set_status("WIFI CONNECTED", GREEN)
 
     def wifi_disconnect(self):
         if not self.check_binaries():
@@ -613,7 +668,7 @@ class App:
         code, out = run_cmd([ADB, "disconnect"], timeout=15)
         self.log_line("[adb] " + (out or "disconnected"))
         self.refresh_devices()
-        self.set_status("WIFI DISCONNECTED", TEAL)
+        self.set_status("WIFI DISCONNECTED", ACCENT)
 
     # ---------- Зеркало ----------
     def mirror_running(self):
@@ -669,7 +724,7 @@ class App:
         self.reader = threading.Thread(target=self.read_output, args=(self.proc,), daemon=True)
         self.reader.start()
         self.start_lbl.configure(image=self.imgs["start_r"])
-        self.set_status("MIRRORING ACTIVE", TEAL)
+        self.set_status("MIRRORING ACTIVE", GREEN)
 
     def read_output(self, proc):
         try:
@@ -695,7 +750,7 @@ class App:
                     if self.proc is not None:
                         self.proc = None
                         self.start_lbl.configure(image=self.imgs["start_n"])
-                        self.set_status("MIRROR STOPPED", TEAL)
+                        self.set_status("MIRROR STOPPED", ACCENT)
                         self.log_line("■ Session finished.")
                 elif msg == "__INJECT_ERROR__":
                     self.show_inject_help()
@@ -718,8 +773,8 @@ class App:
             "На Xiaomi/Redmi увімкни:\n"
             "  Параметри розробника → USB debugging (Security Settings),\n"
             "потом перезавантаж телефон.\n\n"
-            "Деякі ігри вилітають при такому вводі — тоді просто зніми\n"
-            "галочку CONTROL — залишиться тільки показ екрана.\n\n"
+            "Деякі ігри вилітають при такому вводі — тоді просто вимкни\n"
+            "тумблер CONTROL — залишиться тільки показ.\n\n"
             "Вимкнути керування і перезапустити показ зараз?",
         )
         if ans:
@@ -741,7 +796,7 @@ class App:
                     pass
         self.proc = None
         self.start_lbl.configure(image=self.imgs["start_n"])
-        self.set_status("READY", TEAL)
+        self.set_status("READY", ACCENT)
 
     # ---------- Оновлення ----------
     def load_update_config(self):
@@ -763,7 +818,7 @@ class App:
             messagebox.showinfo(APP_NAME, "Автооновлення не налаштоване: немає owner у update_config.json")
             return
         self.update_busy = True
-        self.set_status("CHECKING GITHUB...", YELLOW)
+        self.set_status("CHECKING GITHUB...", ACCENT)
         threading.Thread(target=self.fetch_release, args=(owner, repo), daemon=True).start()
 
     def fetch_release(self, owner, repo):
@@ -799,7 +854,7 @@ class App:
             messagebox.showerror(APP_NAME, "У релізі немає ZIP-архіва.")
             return
         self.update_busy = True
-        self.set_status("DOWNLOADING UPDATE...", YELLOW)
+        self.set_status("DOWNLOADING UPDATE...", ACCENT)
         self.log_line("⬇ Downloading " + asset["name"])
         threading.Thread(target=self.download_worker, args=(asset["browser_download_url"],), daemon=True).start()
 
@@ -842,39 +897,39 @@ class App:
                 pass
             self.root.destroy()
         else:
-            self.set_status("UPDATE DOWNLOADED — RESTART LATER", YELLOW)
+            self.set_status("UPDATE DOWNLOADED — RESTART LATER", ACCENT)
 
     # ---------- Довідка ----------
     def show_help(self):
         win = tk.Toplevel(self.root)
         win.title("Інструкція")
         win.geometry("650x540")
-        win.configure(bg="#111722")
+        win.configure(bg=hx(BG))
         win.transient(self.root)
         frame = ttk.Frame(win, padding=16)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="CastScreen — коротка інструкція",
-                  font=("Segoe UI Semibold", 15), foreground=TEXT).pack(anchor="w", pady=(0, 10))
+                  font=("Segoe UI Semibold", 15), foreground=TEXT_HEX).pack(anchor="w", pady=(0, 10))
         text = (
             "1. Увімкни «Режим розробника»: Налаштування → Про телефон → 7 разів «Номер збірки».\n"
             "2. Увімкни «USB debugging» у параметрах розробника.\n"
             "3. Підключи кабель, підтвердь «Дозволити USB debugging».\n"
             "4. Натисни кнопку ⟳ — пристрій з'явиться у списку.\n"
             "5. Вибери пристрій і натисни START MIRRORING.\n\n"
-            "WI-FI: спершу підключи кабелем, обери пристрій, введи IP телефону\n"
-            "(Налаштування → Про телефон → IP-адреса) і натисни CONNECT.\n\n"
-            "КЕРУВАННЯ: ЛКМ — тап • тягнути — свайп • колесо — прокрутка\n"
-            "Клавіатура — введення тексту.\n\n"
+            "WI-FI: спершу підключи кабелем, обери пристрій, перемкни WI-FI,\n"
+            "введи IP телефону і натисни CONNECT.\n\n"
+            "КЕРУВАННЯ: ЛКМ — тап • тягнути — свайп • колесо — прокрутка.\n"
+            "Тумблер CONTROL вимикає керування.\n\n"
             "ЯКЩО ГРА ВИЛІТАЄ / INJECT_EVENTS:\n"
             "На Xiaomi/Redmi увімкни «USB debugging (Security Settings)» і\n"
-            "перезавантаж телефон. Або вимкни toggle CONTROL — буде лише показ.\n\n"
-            "ТРЕЙ: кнопка ✕ або ▣ ховає програму в іконку біля годинника.\n"
+            "перезавантаж телефон. Або вимкни тумблер CONTROL.\n\n"
+            "ТРЕЙ: кнопка ▣ або ✕ ховає програму в іконку біля годинника.\n"
             "Клік по іконці — повернути вікно, права кнопка — вийти.\n\n"
             "ОНОВЛЕННЯ: кнопка ⬆ / UPDATE перевіряє GitHub і ставить нову версію.\n\n"
             "Водяного знака немає — використовується вільний scrcpy."
         )
-        box = scrolledtext.ScrolledText(frame, wrap="word", bg=INNER, fg=TEXT,
-                                        font=FONT, relief="flat", padx=12, pady=10)
+        box = scrolledtext.ScrolledText(frame, wrap="word", bg="#fafbfc", fg=TEXT_HEX,
+                                        font=F_NORMAL, relief="flat", padx=12, pady=10)
         box.pack(fill="both", expand=True)
         box.insert("1.0", text)
         box.configure(state="disabled")
