@@ -1,0 +1,10 @@
+build/
+dist/
+vendor/
+tools/
+release/
+*.zip
+test_*.txt
+auth_out.txt
+__pycache__/
+*.pyc
