@@ -1,59 +1,66 @@
-# CastScreen
+# CastScreen 2.0
 
-Простая Windows-программа, чтобы показывать экран Android на ПК и управлять телефоном
-мышью и клавиатурой. Работает по USB и Wi‑Fi. **Без водяного знака** (в отличие от
-бесплатной версии DouWan).
+Одне вікно Windows для **дзеркаління екрана Android та iPhone** — без водяного знака
+(на відміну від безкоштовного DouWan). Android — повне керування з ПК, iOS — показ
+екрана через AirPlay.
 
-Внутри используется свободная утилита [scrcpy](https://github.com/Genymobile/scrcpy)
-и `adb`. Ничего additional installing не требуется — готовую папку можно просто скопировать
-на другой ПК.
+## Можливості
 
-## Возможности
+- **Android**: дзеркало + керування (ЛКМ — тап, перетягування — свайп, колесо — прокрутка),
+  USB та Wi-Fi, роздільна здатність / FPS / бітрейт / звук, «поверх усіх вікон»,
+  показ дотиків, блюр екрана (демо-режим, тільки під час трансляції).
+- **iPhone (iOS)**: дзеркало екрана через вбудований AirPlay-ресівер
+  ([iphone-mirror-windows](https://github.com/0xCodez/iphone-mirror-windows), GPL-3.0) —
+  без водяного знака, зі звуком. Центр керування → «Підключення до екрана» → CastScreen.
+  Обмеження Apple: керування мишею для iPhone неможливе, DRM-відео показуються чорним.
+- **Wi-Fi без введення IP**: сторінка «Підключення» → «ЗНАЙТИ ПО WI-FI»
+  (авто-скан `adb mdns services` + автовмикання `tcpip 5555`).
+- **Окрема сторінка на кожен пункт меню**: Пристрої, iPhone, Оновлення, Графіка,
+  Керування, Звук, Підключення, Мова, Тема.
+- **Дизайн**: «скло» (напівпрозорий iOS-стиль) або «матовий» — сторінка «Тема».
+- **ANDROID | IOS** — перемикач у шапці вікна.
+- 3 мови: українська, русский, English; підказки (tooltip) на кожному елементі.
+- Оновлення — вручну з GitHub (без авто-завантаження).
 
-- Зеркало экрана Android + управление (тапы, свайпы, ввод текста, хоткеи)
-- USB и Wi‑Fi подключение
-- Настройки разрешения, FPS, битрейта, звука
-- Вкладки Devices / Graphics / Settings / Update, 3 языка, 5 цветовых тем
-- Кнопка BLUR ON/OFF для демонстрации (размытие экрана телефона)
-- Сворачивание в системный трей (кнопка «×» скрывает окно, не закрывая программу)
-- Подсказка и быстрое отключение управления при ошибке `INJECT_EVENTS` (например, в играх)
-- Кнопка «Проверить обновления» — скачивает новый релиз с GitHub и перезапускается
+## Встановлення
 
-## Быстрый старт
+1. Завантаж `CastScreen-v2.0.zip` з [Releases](../../releases).
+2. Розпакуй у будь-яку папку і запусти `CastScreen.exe` (потрібна вся папка: `vendor/`
+   містить scrcpy та adb).
+3. Android: увімкни «Режим розробника» + «Отладку по USB», підключи кабель і підтверди дозвіл.
+4. iPhone: та сама Wi-Fi мережа, що й ПК; перший запуск попросить доступ брандмауера
+   для приватних мереж — дозволь.
 
-1. Скачай `CastScreen-v1.7.zip` из раздела [Releases](../../releases).
-2. Распакуй в любую папку и запусти `CastScreen.exe`.
-3. На телефоне включи «Режим разработчика» и «Отладку по USB», подключи кабелем,
-   подтверди запрос «Разрешить отладку».
-4. В программе нажми «Обновить» → выбери устройство → «Начать показ».
+## Збірка з джерел
 
-Подробная инструкция лежит в `README.txt` внутри архива.
-
-## Сборка из исходников
-
-Нужен Python 3.12+:
+Потрібен Python 3.12+:
 
 ```bat
-pip install pyinstaller pystray pillow
+pip install pyinstaller pystray pillow zeroconf cryptography av numpy sounddevice
 python make_icon.py
 python -m PyInstaller --noconfirm --onedir --windowed --name CastScreen --clean ^
-  --hidden-import=pystray --hidden-import=PIL --hidden-import=PIL.Image app.py
+  --hidden-import=pystray --hidden-import=PIL --hidden-import=PIL.Image ^
+  --hidden-import=iphone_mirror --hidden-import=iphone_mirror.airplay ^
+  --hidden-import=zeroconf --hidden-import=av --hidden-import=cryptography ^
+  --hidden-import=numpy --hidden-import=sounddevice app.py
 ```
 
-Затем скопируй папку `vendor` (scrcpy + platform-tools), `castscreen.ico`,
-`README.txt` и `update_config.json` в `dist\CastScreen`.
+Потім скопіюй `vendor` (scrcpy + platform-tools), `castscreen.ico`, `README.txt`
+і `update_config.json` у `dist\CastScreen`.
 
-## Обновления
+## Автооновлення
 
-Файл `update_config.json` рядом с exe:
+Файл `update_config.json` біля exe:
 
 ```json
-{ "owner": "ВЛАДЕЛЕЦ", "repo": "CastScreen" }
+{ "owner": "M1nfyyX-hub", "repo": "CastScreen" }
 ```
 
-Кнопка «Проверить обновления» обращается к
-`https://api.github.com/repos/<owner>/<repo>/releases/latest` и скачивает ZIP-ассет.
+Програма перевіряє останній реліз через GitHub API і пропонує завантажити ZIP.
 
-## Лицензия
+## Ліцензія
 
-Оболочка CastScreen — MIT. scrcpy и adb распространяются под лицензией Apache-2.0.
+CastScreen — **GPL-3.0** (у v2.0 додано вбудований код
+[0xCodez/iphone-mirror-windows](https://github.com/0xCodez/iphone-mirror-windows),
+тому ліцензію змінено з MIT на GPL-3.0; текст ліцензії — у файлі `LICENSE`).
+scrcpy та adb — Apache-2.0 / відповідні ліцензії їх авторів.

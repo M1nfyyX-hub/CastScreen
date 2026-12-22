@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-CastScreen 1.5 — вкладки, багатомовність, теми оформлення.
-Головне вікно: шапка + вкладки Devices / Graphics / Settings / Update.
+CastScreen 2.0 — Android + iOS дзеркалінг без водяного знака.
+Окрема сторінка на кожен пункт меню, дизайн «скло» / «матовий»,
+перемикач ANDROID | IOS, AirPlay-ресівер для iPhone (без введення IP),
+Wi-Fi підключення Android без введення IP (adb mdns).
 """
 
 import ctypes
@@ -25,7 +27,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "1.7"
+APP_VERSION = "2.0"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -37,7 +39,7 @@ LANGS = {"uk": "Українська", "ru": "Русский", "en": "English"}
 
 T = {
     "uk": {
-        "sub": "ДЗЕРКАЛО ANDROID / КЕРУВАННЯ / БЕЗ ВОДЯНОГО ЗНАКА",
+        "sub": "ДЗЕРКАЛО ANDROID / IOS / КЕРУВАННЯ / БЕЗ ВОДЯНОГО ЗНАКА",
         "tab_devices": "Пристрої", "tab_graphics": "Графіка", "tab_settings": "Налаштування",
         "tab_update": "Оновлення",
         "devices": "ПРИСТРОЇ", "connection": "ПІДКЛЮЧЕННЯ", "quality": "ЯКІСТЬ ЗОБРАЖЕННЯ",
@@ -49,6 +51,32 @@ T = {
         "nav_control": "Керування", "nav_sound": "Звук", "nav_connect": "Підключення",
         "nav_lang": "Мова", "nav_theme": "Тема", "nav_blur": "Блюр екрана",
         "nav_help": "Довідка", "nav_tray": "Трей", "beta": "BETA",
+        "nav_ios": "iPhone (iOS)", "plat_tip": "ANDROID — телефон з Android, IOS — iPhone (AirPlay)",
+        "ios_title": "IOS ДЗЕРКАЛО · AIRPLAY", "ios_screen": "ЕКРАН IPHONE",
+        "ios_start": "ЗАПУСТИТИ AIRPLAY", "ios_stop": "ЗУПИНИТИ",
+        "ios_status_off": "ВИМКНЕНО — ресівер не запущено",
+        "ios_status_wait": "СЛУХАЄ — відкрий Центр керування на iPhone",
+        "ios_status_conn": "ПІДКЛЮЧЕННЯ",
+        "ios_audio": "ЗВУК З IPHONE",
+        "ios_audio_tip": "Передавати звук iPhone на ПК (застосується при наступному підключенні)",
+        "ios_steps": (
+            "1. iPhone і ПК — в одній Wi-Fi мережі.\n"
+            "2. На iPhone: Центр керування → «Підключення до екрана» (Screen Mirroring).\n"
+            "3. Обери CastScreen — з'явиться екран iPhone.\n"
+            "4. DRM-відео (Netflix тощо) показуються чорним.\n"
+            "5. Керування мишею для iPhone неможливе (обмеження Apple)."
+        ),
+        "ios_import_err": "Модуль iOS не знайдено (iphone_mirror).",
+        "ios_idle": "ТУТ З'ЯВИТЬСЯ ЕКРАН IPHONE",
+        "find_wifi": "ЗНАЙТИ ПО WI-FI",
+        "find_wifi_tip": "Автопоиск: adb mdns services — підключення без введення IP",
+        "find_wifi_none": "Wi-Fi пристроїв не знайдено. Підключи телефон по USB і увімкни «Отладку по Wi-Fi», потім повтори.",
+        "design": "ДИЗАЙН", "design_tip": "Скло — напівпрозорий iOS-стиль, матовий — плоский",
+        "design_glass": "Скло (як на iPhone)", "design_matte": "Матовий",
+        "blur_label_short": "БЛЮР ЕКРАНА (ДЕМО)",
+        "help_control_note": ("ЛКМ — тап, перетягування — свайп, колесо — прокрутка. "
+                              "Якщо гра вилітає (INJECT_EVENTS) — вимкни CONTROL."),
+        "lang_note": "Мова інтерфейсу змінюється одразу після вибору.",
         "settings_lang": "МОВА ІНТЕРФЕЙСУ", "settings_theme": "КОЛІР ІНТЕРФЕЙСУ",
         "settings_update": "ОНОВЛЕННЯ", "update_card": "ПЕРЕВІРКА ОНОВЛЕНЬ",
         "refresh_tip": "Оновити список пристроїв", "help_tip": "Інструкція / довідка",
@@ -81,21 +109,26 @@ T = {
         "no_owner": "Автооновлення не налаштоване.",
         "help_title": "CastScreen — інструкція",
         "help_text": (
+            "ANDROID:\n"
             "1. Увімкни «Режим розробника»: 7 разів натисни «Номер збірки».\n"
             "2. Увімкни «Отладку по USB» у параметрах розробника.\n"
             "3. Підключи кабель і підтвердь дозвіл.\n"
-            "4. На вкладці «Пристрої» обери телефон.\n"
-            "5. На вкладці «Графіка» натисни «ПОЧАТИ ПОКАЗ».\n\n"
+            "4. «Пристрої» — обери телефон. «Графіка» — «ПОЧАТИ ПОКАЗ».\n"
+            "5. Wi-Fi без IP: «Підключення» → «ЗНАЙТИ ПО WI-FI».\n\n"
             "Керування: ЛКМ — тап, тягнути — свайп, колесо — прокрутка.\n"
-            "Тумблер CONTROL вимикає керування.\n\n"
-            "Якщо гра вилітає / INJECT_EVENTS: вимкни CONTROL або на Xiaomi\n"
-            "увімкни «Отладка по USB (настройки безопасности)».\n\n"
-            "Мову та колір змінюй на вкладці «Налаштування».\n"
-            "Оновлення — на вкладці «Оновлення».\n"
+            "Тумблери CONTROL / ПОВЕРХ / ДОТИКИ — на сторінці «Керування».\n\n"
+            "IOS (iPhone):\n"
+            "1. Сторінка «iPhone (iOS)» → «ЗАПУСТИТИ AIRPLAY».\n"
+            "2. На iPhone: Центр керування → «Підключення до екрана» → CastScreen.\n"
+            "3. iPhone і ПК мають бути в одній Wi-Fi мережі (перший запуск\n"
+            "   попросить дозвіл брандмауера для приватних мереж).\n"
+            "4. DRM-відео показуються чорним, керування мишею неможливе.\n\n"
+            "Дизайн «скло / матовий» — сторінка «Тема».\n"
+            "Оновлення — сторінка «Оновлення» (вручну, без авто-завантаження).\n"
         ),
     },
     "ru": {
-        "sub": "ЗЕРКАЛО ANDROID / УПРАВЛЕНИЕ / БЕЗ ВОДЯНОГО ЗНАКА",
+        "sub": "ЗЕРКАЛО ANDROID / IOS / УПРАВЛЕНИЕ / БЕЗ ВОДЯНОГО ЗНАКА",
         "tab_devices": "Устройства", "tab_graphics": "Графика", "tab_settings": "Настройки",
         "tab_update": "Обновление",
         "devices": "УСТРОЙСТВА", "connection": "ПОДКЛЮЧЕНИЕ", "quality": "КАЧЕСТВО ИЗОБРАЖЕНИЯ",
@@ -107,6 +140,32 @@ T = {
         "nav_control": "Управление", "nav_sound": "Звук", "nav_connect": "Подключение",
         "nav_lang": "Язык", "nav_theme": "Тема", "nav_blur": "Блюр экрана",
         "nav_help": "Справка", "nav_tray": "Трей", "beta": "BETA",
+        "nav_ios": "iPhone (iOS)", "plat_tip": "ANDROID — телефон с Android, IOS — iPhone (AirPlay)",
+        "ios_title": "IOS ЗЕРКАЛО · AIRPLAY", "ios_screen": "ЭКРАН IPHONE",
+        "ios_start": "ЗАПУСТИТЬ AIRPLAY", "ios_stop": "ОСТАНОВИТЬ",
+        "ios_status_off": "ВЫКЛ — ресивер не запущен",
+        "ios_status_wait": "СЛУШАЕТ — открой Центр управления на iPhone",
+        "ios_status_conn": "ПОДКЛЮЧЕНИЕ",
+        "ios_audio": "ЗВУК С IPHONE",
+        "ios_audio_tip": "Передавать звук iPhone на ПК (применится при следующем подключении)",
+        "ios_steps": (
+            "1. iPhone и ПК — в одной Wi-Fi сети.\n"
+            "2. На iPhone: Центр управления → «Стирание экрана» (Screen Mirroring).\n"
+            "3. Выбери CastScreen — появится экран iPhone.\n"
+            "4. DRM-видео (Netflix и т.п.) чёрные.\n"
+            "5. Управление мышью для iPhone невозможно (ограничение Apple)."
+        ),
+        "ios_import_err": "Модуль iOS не найден (iphone_mirror).",
+        "ios_idle": "ЗДЕСЬ ПОЯВИТСЯ ЭКРАН IPHONE",
+        "find_wifi": "НАЙТИ ПО WI-FI",
+        "find_wifi_tip": "Автопоиск: adb mdns services — подключение без ввода IP",
+        "find_wifi_none": "Wi-Fi устройства не найдены. Подключи телефон по USB и включи «Отладку по Wi-Fi», затем повтори.",
+        "design": "ДИЗАЙН", "design_tip": "Стекло — полупрозрачный iOS-стиль, матовый — плоский",
+        "design_glass": "Стекло (как на iPhone)", "design_matte": "Матовый",
+        "blur_label_short": "БЛЮР ЭКРАНА (ДЕМО)",
+        "help_control_note": ("ЛКМ — тап, перетаскивание — свайп, колесо — прокрутка. "
+                              "Если игра вылетает (INJECT_EVENTS) — выключи CONTROL."),
+        "lang_note": "Язык интерфейса меняется сразу после выбора.",
         "settings_lang": "ЯЗЫК ИНТЕРФЕЙСА", "settings_theme": "ЦВЕТ ИНТЕРФЕЙСА",
         "settings_update": "ОБНОВЛЕНИЕ", "update_card": "ПРОВЕРКА ОБНОВЛЕНИЙ",
         "refresh_tip": "Обновить список устройств", "help_tip": "Инструкция / справка",
@@ -139,17 +198,22 @@ T = {
         "no_owner": "Автообновление не настроено.",
         "help_title": "CastScreen — инструкция",
         "help_text": (
+            "ANDROID:\n"
             "1. Включи «Режим разработчика»: 7 раз нажми «Номер сборки».\n"
             "2. Включи «Отладку по USB» в параметрах разработчика.\n"
             "3. Подключи кабель и подтверди разрешение.\n"
-            "4. Вкладка «Устройства» — выбери телефон.\n"
-            "5. Вкладка «Графика» — нажми «НАЧАТЬ ПОКАЗ».\n\n"
+            "4. «Устройства» — выбери телефон. «Графика» — «НАЧАТЬ ПОКАЗ».\n"
+            "5. Wi-Fi без IP: «Подключение» → «НАЙТИ ПО WI-FI».\n\n"
             "Управление: ЛКМ — тап, тянуть — свайп, колесо — прокрутка.\n"
-            "Тумблер CONTROL выключает управление.\n\n"
-            "Если игра вылетает / INJECT_EVENTS: выключи CONTROL или на Xiaomi\n"
-            "включи «Отладка по USB (настройки безопасности)».\n\n"
-            "Язык и цвет меняются во вкладке «Настройки».\n"
-            "Обновление — во вкладке «Обновление».\n"
+            "Тумблеры CONTROL / ПОВЕРХ / КАСАНИЯ — на странице «Управление».\n\n"
+            "IOS (iPhone):\n"
+            "1. Страница «iPhone (iOS)» → «ЗАПУСТИТЬ AIRPLAY».\n"
+            "2. На iPhone: Центр управления → «Стирание экрана» → CastScreen.\n"
+            "3. iPhone и ПК должны быть в одной Wi-Fi сети (при первом запуске\n"
+            "   запросится доступ брандмауера для частных сетей).\n"
+            "4. DRM-видео чёрные, управление мышью невозможно.\n\n"
+            "Дизайн «стекло / матовый» — страница «Тема».\n"
+            "Обновление — страница «Обновление» (вручную, без авто-загрузки).\n"
         ),
     },
     "en": {
@@ -165,6 +229,32 @@ T = {
         "nav_control": "Control", "nav_sound": "Sound", "nav_connect": "Connection",
         "nav_lang": "Language", "nav_theme": "Theme", "nav_blur": "Screen blur",
         "nav_help": "Help", "nav_tray": "Tray", "beta": "BETA",
+        "nav_ios": "iPhone (iOS)", "plat_tip": "ANDROID — Android phone, IOS — iPhone (AirPlay)",
+        "ios_title": "IOS MIRROR · AIRPLAY", "ios_screen": "IPHONE SCREEN",
+        "ios_start": "START AIRPLAY", "ios_stop": "STOP",
+        "ios_status_off": "OFF — receiver not running",
+        "ios_status_wait": "LISTENING — open Control Center on iPhone",
+        "ios_status_conn": "CONNECTING",
+        "ios_audio": "IPHONE AUDIO",
+        "ios_audio_tip": "Forward iPhone audio to PC (applies on next connection)",
+        "ios_steps": (
+            "1. iPhone and PC on the same Wi-Fi network.\n"
+            "2. On iPhone: Control Center → Screen Mirroring.\n"
+            "3. Pick CastScreen — the iPhone screen appears.\n"
+            "4. DRM video (Netflix etc.) shows black.\n"
+            "5. Mouse control is not possible on iOS (Apple restriction)."
+        ),
+        "ios_import_err": "iOS module not found (iphone_mirror).",
+        "ios_idle": "IPHONE SCREEN WILL APPEAR HERE",
+        "find_wifi": "FIND OVER WI-FI",
+        "find_wifi_tip": "Auto-scan: adb mdns services — connect without typing an IP",
+        "find_wifi_none": "No Wi-Fi devices found. Connect the phone via USB, enable USB debugging (Wi-Fi), then retry.",
+        "design": "DESIGN", "design_tip": "Glass — translucent iOS style, matte — flat",
+        "design_glass": "Glass (iPhone style)", "design_matte": "Matte",
+        "blur_label_short": "SCREEN BLUR (DEMO)",
+        "help_control_note": ("Left click — tap, drag — swipe, wheel — scroll. "
+                              "If a game crashes (INJECT_EVENTS) — turn CONTROL off."),
+        "lang_note": "The interface language changes right after selection.",
         "settings_lang": "INTERFACE LANGUAGE", "settings_theme": "INTERFACE COLOR",
         "settings_update": "UPDATE", "update_card": "CHECK FOR UPDATES",
         "refresh_tip": "Refresh device list", "help_tip": "Help / instructions",
@@ -197,17 +287,22 @@ T = {
         "no_owner": "Auto-update is not configured.",
         "help_title": "CastScreen — instructions",
         "help_text": (
+            "ANDROID:\n"
             "1. Enable Developer options: tap Build number 7 times.\n"
             "2. Enable USB debugging in Developer options.\n"
             "3. Connect the cable and allow USB debugging.\n"
-            "4. Devices tab — choose your phone.\n"
-            "5. Graphics tab — press START MIRRORING.\n\n"
+            "4. Devices — choose your phone. Graphics — START MIRRORING.\n"
+            "5. Wi-Fi without IP: Connection → FIND OVER WI-FI.\n\n"
             "Control: left click — tap, drag — swipe, wheel — scroll.\n"
-            "CONTROL toggle disables phone control.\n\n"
-            "If a game crashes / INJECT_EVENTS: turn off CONTROL or on Xiaomi\n"
-            "enable 'USB debugging (Security Settings)'.\n\n"
-            "Language and color are in Settings tab.\n"
-            "Updates are in Update tab.\n"
+            "CONTROL / ON TOP / TOUCHES toggles live on the Control page.\n\n"
+            "IOS (iPhone):\n"
+            "1. iPhone (iOS) page → START AIRPLAY.\n"
+            "2. On iPhone: Control Center → Screen Mirroring → CastScreen.\n"
+            "3. iPhone and PC must be on the same Wi-Fi network (first launch\n"
+            "   asks for a firewall permission on private networks).\n"
+            "4. DRM video shows black; mouse control is not possible.\n\n"
+            "Design «glass / matte» — Theme page.\n"
+            "Updates — Update page (manual, no auto-download).\n"
         ),
     },
 }
@@ -218,6 +313,12 @@ THEMES = {
     "orange": ((230, 119, 52), {"uk": "Оранжевий", "ru": "Оранжевый", "en": "Orange"}),
     "purple": ((124, 58, 237), {"uk": "Фіолетовий", "ru": "Фиолетовый", "en": "Purple"}),
     "green": ((22, 163, 74), {"uk": "Зелений", "ru": "Зеленый", "en": "Green"}),
+}
+
+# Стиль оформлення: "glass" — напівпрозоре скло як на iPhone, "matte" — плоский
+DESIGNS = {
+    "glass": {"uk": "Скло (як на iPhone)", "ru": "Стекло (как на iPhone)", "en": "Glass (iPhone style)"},
+    "matte": {"uk": "Матовий", "ru": "Матовый", "en": "Matte"},
 }
 
 BG = (244, 246, 248)
@@ -242,6 +343,18 @@ SCRCPY = os.path.join(SCRCPY_DIR, "scrcpy.exe")
 ADB = os.path.join(ADB_DIR, "adb.exe")
 ICO = os.path.join(ROOT, "castscreen.ico")
 UPDATE_CONFIG = os.path.join(ROOT, "update_config.json")
+
+# AirPlay-ресіер для iOS (вкладений код github.com/0xCodez/iphone-mirror-windows, GPL-3.0)
+IOS_IMPORT_ERR = ""
+IOSSettings = None
+IOSReceiver = None
+try:
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from iphone_mirror.config import Settings as IOSSettings
+    from iphone_mirror.airplay import Receiver as IOSReceiver
+except Exception as _e:  # noqa: BLE001
+    IOS_IMPORT_ERR = str(_e)
 
 
 def font(size, bold=False):
@@ -277,6 +390,22 @@ def ver_tuple(s):
         return tuple(int(p) for p in parts)
     except ValueError:
         return (0,)
+
+
+def wrap_text(text, width=60):
+    """Переносить текст по словам для малювання у PIL."""
+    lines = []
+    for para in str(text).split("\n"):
+        words = para.split()
+        cur = ""
+        for wd in words:
+            if cur and len(cur) + len(wd) + 1 > width:
+                lines.append(cur)
+                cur = wd
+            else:
+                cur = (cur + " " + wd).strip()
+        lines.append(cur)
+    return "\n".join(lines)
 
 
 def icon(d, kind, x, y, color, size=18):
@@ -434,18 +563,27 @@ class App:
         self.tips = {}
         self.lang = "uk"
         self.theme = "blue"
+        self.design = "glass"
+        self.platform = "android"
+        self.ios_receiver = None
+        self.ios_settings_obj = None
+        self.ios_frame = None
+        self.ios_frame_lock = threading.Lock()
+        self.ios_event_queue = queue.Queue()
+        self.ios_status_kind = "off"
 
         self.mode = tk.StringVar(value="usb")
         self.ctrl_var = tk.BooleanVar(value=True)
         self.sound_var = tk.BooleanVar(value=True)
         self.top_var = tk.BooleanVar(value=False)
         self.touch_var = tk.BooleanVar(value=False)
+        self.ios_audio_var = tk.BooleanVar(value=True)
         self.res_var = tk.StringVar(value="1080p")
         self.fps_var = tk.StringVar(value="60")
         self.quality_var = tk.StringVar(value="HIGH")
         self.ip_var = tk.StringVar(value="192.168.1.100:5555")
 
-        root.title(f"{APP_NAME} {APP_VERSION} — Android Mirror")
+        root.title(f"{APP_NAME} {APP_VERSION} — Android / iOS Mirror")
         root.geometry(f"{W}x{H}")
         root.resizable(False, False)
         root.configure(bg=hx(BG))
@@ -459,6 +597,7 @@ class App:
         self.check_binaries()
         self.refresh_devices()
         self.pump_log()
+        self.ios_render_loop()
 
     @property
     def accent(self):
@@ -474,8 +613,17 @@ class App:
     # ---------- Малювання ----------
     def card(self, d, box):
         x0, y0, x1, y1 = box
-        d.rounded_rectangle((x0, y0 + 2, x1, y1 + 2), radius=8, fill=(222, 226, 232))
-        d.rounded_rectangle(box, radius=8, fill=WHITE, outline=BORDER, width=1)
+        if self.design == "matte":
+            # Плоский «матовий» стиль — суцільна біла панель
+            d.rounded_rectangle(box, radius=10, fill=(255, 255, 255, 255),
+                                outline=(226, 230, 236, 255), width=1)
+            return
+        # Скляна тінь + напівпрозора біла панель
+        d.rounded_rectangle((x0, y0 + 3, x1, y1 + 3), radius=10,
+                            fill=(120, 135, 155, 70))
+        d.rounded_rectangle(box, radius=10, fill=(255, 255, 255, 232),
+                            outline=(255, 255, 255, 245), width=1)
+        d.line((x0 + 14, y0 + 1, x1 - 14, y0 + 1), fill=(255, 255, 255, 255), width=1)
 
     def page_header(self, d, x, y, kind, text):
         icon(d, kind, x + 8, y + 8, self.accent, 16)
@@ -529,6 +677,40 @@ class App:
             btn.place(x=28 + i * 54, y=80)
             self.toolbar[key] = btn
             self.tips[key] = btn
+        # Перемикач ANDROID | IOS (правий верхній кут)
+        self.photo("plat", self.platform_pil(self.platform))
+        self.plat_lbl = tk.Label(self.root, image=self.imgs["plat"], bd=0, cursor="hand2")
+        self.plat_lbl.place(x=1144, y=78)
+        self.plat_lbl.bind("<Button-1>", self.on_platform_click)
+        ToolTip(self.plat_lbl, self.t("plat_tip"))
+        self.toolbar["plat"] = self.plat_lbl
+
+    def platform_pil(self, active):
+        img = Image.new("RGBA", (196, 34), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        pale = tuple(int(self.accent[i] * 0.15 + 255 * 0.85) for i in range(3))
+        for i, label in enumerate(("ANDROID", "IOS")):
+            x = i * 100
+            on = active == label.lower()
+            d.rounded_rectangle((x, 0, x + 92, 33), radius=8,
+                                fill=pale if on else WHITE,
+                                outline=self.accent if on else BORDER, width=1)
+            d.text((x + 46, 17), label, font=font(10, True),
+                   fill=self.accent if on else MUTED, anchor="mm")
+        return img
+
+    def on_platform_click(self, event):
+        self.set_platform("ios" if event.x >= 100 else "android")
+
+    def set_platform(self, plat):
+        android_pages = {"devices": "home", "graphics": "graphics", "control": "control",
+                         "sound": "sound", "connect": "connect", "lang": "lang",
+                         "theme": "theme", "update": "update"}
+        if plat == "ios":
+            self.nav_go("ios", "ios")
+        else:
+            page = self.active_page if self.active_page in android_pages else "devices"
+            self.nav_go(android_pages[page], page)
 
     def build_statusbar(self):
         if hasattr(self, "status"):
@@ -645,40 +827,62 @@ class App:
 
     # ---------- Бічне меню ----------
     def sidebar_item_pil(self, text, kind, active, badge=False):
-        img = Image.new("RGBA", (204, 36), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle((0, 0, 203, 35), radius=7,
-                            fill=(44, 49, 59) if active else (31, 35, 43))
+        # Легке «скло» як на iPhone (або плоский матовий стиль)
+        w, h = 204, 36
+        glass = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glass, "RGBA")
+        pale = tuple(int(self.accent[i] * 0.12 + 255 * 0.88) for i in range(3))
+        if self.design == "matte":
+            base_col = pale + (255,) if active else (234, 238, 243, 255)
+            for x in range(w):
+                gd.line((x, 0, x, h), fill=base_col)
+        else:
+            for x in range(w):
+                t = x / max(w - 1, 1)
+                if active:
+                    c0 = tuple(int(pale[i] + (self.accent[i] - pale[i]) * 0.08 * t)
+                               for i in range(3))
+                else:
+                    c0 = (252 - int(8 * t), 253 - int(7 * t), 255 - int(4 * t))
+                gd.line((x, 0, x, h), fill=c0 + (245 if active else 212,))
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=9, fill=255)
+        glass.putalpha(mask)
+        d = ImageDraw.Draw(glass, "RGBA")
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=9,
+                            outline=(255, 255, 255, 235 if active else 150), width=1)
         if active:
-            d.rounded_rectangle((0, 6, 3, 29), radius=1, fill=self.accent)
-        col = self.accent if active else (126, 135, 150)
+            d.rounded_rectangle((0, 6, 3, 29), radius=1, fill=self.accent + (255,))
+        col = self.accent + (255,) if active else (120, 128, 140, 255)
         icon(d, kind, 20, 18, col, 15)
         d.text((38, 18), text, font=font(10, True),
-               fill=(245, 248, 252) if active else (162, 170, 183), anchor="lm")
+               fill=(self.accent + (255,)) if active else (74, 82, 94, 255), anchor="lm")
         if badge:
             d.rounded_rectangle((152, 9, 198, 27), radius=9,
-                                fill=(32, 58, 40), outline=(76, 150, 92), width=1)
+                                fill=(22, 163, 74, 235), outline=(22, 163, 74, 255), width=1)
             d.text((175, 18), self.t("beta"), font=font(8, True),
-                   fill=(110, 200, 130), anchor="mm")
-        return img
+                   fill=(255, 255, 255, 255), anchor="mm")
+        return glass
 
     def build_sidebar(self):
-        self.sidebar = tk.Frame(self.root, bg="#1f232b")
+        sb_bg = "#eef1f7" if self.design == "glass" else "#e4e8ee"
+        self.sidebar = tk.Frame(self.root, bg=sb_bg)
         self.sidebar.place(x=SIDE_X, y=SIDE_Y, width=SIDE_W, height=SIDE_H)
         groups = [
             (self.t("group_main"), [
                 ("home", "nav_home", "home", "devices", None, False),
+                ("ios", "nav_ios", "phone", "ios", None, False),
                 ("update", "nav_update", "update", "update", None, False),
             ]),
             (self.t("group_monitor"), [
                 ("graphics", "nav_graphics", "sliders", "graphics", None, False),
-                ("control", "nav_control", "control", "graphics", None, False),
-                ("sound", "nav_sound", "sound", "graphics", None, False),
+                ("control", "nav_control", "control", "control", None, False),
+                ("sound", "nav_sound", "sound", "sound", None, False),
             ]),
             (self.t("group_tune"), [
-                ("connect", "nav_connect", "plug", "settings", None, False),
-                ("lang", "nav_lang", "globe", "settings", None, False),
-                ("theme", "nav_theme", "palette", "settings", None, False),
+                ("connect", "nav_connect", "plug", "connect", None, False),
+                ("lang", "nav_lang", "globe", "lang", None, False),
+                ("theme", "nav_theme", "palette", "theme", None, False),
                 ("blur", "nav_blur", "blur", None, self.toggle_blur, True),
             ]),
             (self.t("group_apps"), [
@@ -689,7 +893,7 @@ class App:
         self.nav_items = []
         y = 12
         for group_title, items in groups:
-            tk.Label(self.sidebar, text=group_title, bg="#1f232b", fg="#798290",
+            tk.Label(self.sidebar, text=group_title, bg=sb_bg, fg="#798290",
                      font=("Segoe UI", 9, "bold")).place(x=12, y=y)
             y += 24
             for key, label_key, kind, page, action, badge in items:
@@ -699,7 +903,7 @@ class App:
                 lbl.place(x=8, y=y)
                 focus_map = {"home": "home", "graphics": "quality", "control": "control",
                              "sound": "sound", "connect": "connect", "lang": "lang",
-                             "theme": "theme"}
+                             "theme": "theme", "ios": "ios"}
                 def make_cmd(k=key, p=page, a=action):
                     if a:
                         return lambda: [setattr(self, "active_nav_key", k), a()]
@@ -724,6 +928,10 @@ class App:
 
     def nav_go(self, key, page, focus=None):
         self.active_nav_key = key
+        self.platform = "ios" if key == "ios" else "android"
+        if hasattr(self, "plat_lbl"):
+            self.photo("plat", self.platform_pil(self.platform))
+            self.plat_lbl.configure(image=self.imgs["plat"])
         self.show_page(page)
         if focus:
             self.root.after(80, lambda: self.focus_widget(focus))
@@ -736,7 +944,8 @@ class App:
             except Exception:  # noqa: BLE001
                 pass
         labels = {"control": "CONTROL", "sound": "SOUND", "connect": "WI-FI",
-                  "lang": "LANGUAGE", "theme": "THEME", "quality": "QUALITY", "home": "DEVICES"}
+                  "lang": "LANGUAGE", "theme": "THEME", "quality": "QUALITY",
+                  "home": "DEVICES", "ios": "IOS AIRPLAY"}
         self.set_status("FOCUS: " + labels.get(key, key.upper()), self.accent)
 
     def show_page(self, name):
@@ -756,6 +965,8 @@ class App:
         self.ip_entries = []
         self.blur_toggles = []
         self.blur_labels = []
+        self.toggles = {}
+        self.logs = []
         self.focus_refs = {}
         s = ttk.Style()
         s.theme_use("clam")
@@ -773,27 +984,37 @@ class App:
         self.content = ttk.Frame(self.root)
         self.content.place(x=TAB_X, y=TAB_Y, width=TAB_W, height=TAB_H)
         self.pages = {}
-        for name in ("devices", "graphics", "settings", "update"):
+        for name in ("devices", "graphics", "control", "sound", "connect",
+                     "lang", "theme", "update", "ios"):
             f = ttk.Frame(self.content)
             f.place(x=0, y=0, width=TAB_W, height=TAB_H)
             self.pages[name] = f
             self.draw_page_bg(name, f)
         self.build_devices_page()
         self.build_graphics_page()
-        self.build_settings_page()
+        self.build_control_page()
+        self.build_sound_page()
+        self.build_connect_page()
+        self.build_lang_page()
+        self.build_theme_page()
         self.build_update_page()
+        self.build_ios_page()
         self.active_page = old if old in self.pages else "devices"
         self.build_sidebar()
         self.show_page(self.active_page)
         self.build_statusbar()
 
     def page_canvas_bg(self, name, master):
-        img = Image.new("RGB", (TAB_W, TAB_H), BG)
-        d = ImageDraw.Draw(img)
+        base = Image.new("RGB", (TAB_W, TAB_H), BG)
+        db = ImageDraw.Draw(base)
         for x in range(0, TAB_W, 40):
-            d.line((x, 0, x, TAB_H), fill=GRID, width=1)
+            db.line((x, 0, x, TAB_H), fill=GRID, width=1)
         for y in range(0, TAB_H, 40):
-            d.line((0, y, TAB_W, y), fill=GRID, width=1)
+            db.line((0, y, TAB_W, y), fill=GRID, width=1)
+        if self.design == "glass":
+            base = base.filter(ImageFilter.GaussianBlur(7))
+        img = base.convert("RGBA")
+        d = ImageDraw.Draw(img, "RGBA")
         if name == "devices":
             self.card(d, (0, 0, 520, TAB_H - 2))
             self.card(d, (536, 0, TAB_W - 2, TAB_H - 2))
@@ -803,41 +1024,80 @@ class App:
             d.line((16, 76, 504, 76), fill=(226, 230, 235), width=1)
             d.text((552, 158), self.t("address"), font=font(10, True), fill=MUTED)
         elif name == "graphics":
-            self.card(d, (0, 0, TAB_W - 2, 250))
-            self.card(d, (0, 266, TAB_W - 2, 420))
-            self.card(d, (0, 436, TAB_W - 2, TAB_H - 2))
+            self.card(d, (0, 0, TAB_W - 2, 300))
+            self.card(d, (0, 316, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "sliders", self.t("quality"))
-            self.page_header(d, 16, 280, "control", self.t("control_audio"))
-            self.page_header(d, 16, 450, "play", self.t("start_card"))
+            self.page_header(d, 16, 330, "play", self.t("start_card"))
             for x in (16, 368, 720):
-                d.rounded_rectangle((x, 70, x + 336, 220), radius=6,
+                d.rounded_rectangle((x, 70, x + 336, 270), radius=6,
                                     fill=(249, 250, 252), outline=(220, 225, 231), width=1)
             for x, label, kind in [(16, self.t("resolution"), "monitor"),
                                    (368, self.t("frame_rate"), "gauge"),
                                    (720, self.t("bitrate"), "bar")]:
                 icon(d, kind, x + 14, 94, MUTED, 14)
                 d.text((x + 30, 86), label, font=font(10), fill=MUTED)
-            for x, label, kind in [(16, self.t("control"), "control"), (284, self.t("sound"), "sound"),
-                                   (552, self.t("on_top"), "ontop"), (820, self.t("touches"), "touch")]:
-                icon(d, kind, x, 346, self.accent, 15)
-                d.text((x + 20, 338), label, font=font(10, True), fill=INK)
-        elif name == "settings":
-            self.card(d, (0, 0, 520, 250))
-            self.card(d, (0, 266, 520, TAB_H - 2))
+        elif name == "control":
+            self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
+            self.page_header(d, 16, 14, "control", self.t("control"))
+            for x, label, kind, tip in [(16, self.t("control"), "control", "ctrl_tip"),
+                                        (368, self.t("on_top"), "ontop", "top_tip"),
+                                        (720, self.t("touches"), "touch", "touch_tip")]:
+                d.rounded_rectangle((x, 70, x + 336, 300), radius=6,
+                                    fill=(249, 250, 252), outline=(220, 225, 231), width=1)
+                icon(d, kind, x + 14, 94, self.accent, 15)
+                d.text((x + 34, 86), label, font=font(11, True), fill=INK)
+                d.multiline_text((x + 14, 170), wrap_text(self.t(tip), 44),
+                                 font=font(9), fill=MUTED, spacing=5)
+            d.multiline_text((16, 340), wrap_text(self.t("help_control_note"), 110),
+                             font=font(9), fill=MUTED, spacing=5)
+        elif name == "sound":
+            self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
+            self.page_header(d, 16, 14, "sound", self.t("sound"))
+            d.rounded_rectangle((16, 70, 552, 210), radius=6,
+                                fill=(249, 250, 252), outline=(220, 225, 231), width=1)
+            icon(d, "sound", 30, 94, self.accent, 15)
+            d.text((50, 86), self.t("sound"), font=font(11, True), fill=INK)
+            d.multiline_text((16, 240), wrap_text(self.t("sound_tip"), 100),
+                             font=font(9), fill=MUTED, spacing=5)
+            d.multiline_text((16, 320), wrap_text(self.t("ios_audio") + ": " + self.t("ios_audio_tip"), 100),
+                             font=font(9), fill=MUTED, spacing=5)
+        elif name == "connect":
+            self.card(d, (0, 0, 520, TAB_H - 2))
             self.card(d, (536, 0, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "plug", self.t("connection"))
-            self.page_header(d, 16, 280, "globe", self.t("settings_title"))
-            self.page_header(d, 552, 14, "help", self.t("info_title"))
-            d.text((16, 86), self.t("address"), font=font(10, True), fill=MUTED)
-            d.text((16, 348), self.t("language"), font=font(11, True), fill=INK)
-            d.text((16, 414), self.t("theme"), font=font(11, True), fill=INK)
+            self.page_header(d, 552, 14, "check", "ADB LOG")
+            d.text((16, 158), self.t("address"), font=font(10, True), fill=MUTED)
+            d.text((16, 330), self.t("find_wifi_tip"), font=font(8), fill=MUTED)
+        elif name == "lang":
+            self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
+            self.page_header(d, 16, 14, "globe", self.t("settings_lang"))
+            d.text((16, 70), self.t("language"), font=font(11, True), fill=INK)
+            d.multiline_text((16, 170), wrap_text(self.t("lang_note"), 90),
+                             font=font(9), fill=MUTED, spacing=5)
+        elif name == "theme":
+            self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
+            self.page_header(d, 16, 14, "palette", self.t("settings_theme"))
+            d.text((16, 70), self.t("theme"), font=font(11, True), fill=INK)
+            d.text((16, 170), self.t("design"), font=font(11, True), fill=INK)
+            d.text((16, 280), self.t("blur_label_short"), font=font(11, True), fill=INK)
+            d.multiline_text((16, 360), wrap_text(self.t("design_tip"), 90),
+                             font=font(9), fill=MUTED, spacing=5)
+        elif name == "ios":
+            self.card(d, (0, 0, 520, TAB_H - 2))
+            self.card(d, (536, 0, TAB_W - 2, TAB_H - 2))
+            self.page_header(d, 16, 14, "phone", self.t("ios_title"))
+            self.page_header(d, 552, 14, "play", self.t("ios_screen"))
+            d.multiline_text((16, 240), self.t("ios_steps"), font=font(9), fill=MUTED, spacing=6)
+            if IOS_IMPORT_ERR:
+                d.multiline_text((16, 470), wrap_text(self.t("ios_import_err"), 70),
+                                 font=font(9, True), fill=DANGER, spacing=5)
         else:
             self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "update", self.t("update_card"))
             d.text((16, 70), f"{APP_NAME} {APP_VERSION}", font=font(20, True), fill=INK)
             d.text((16, 110), self.t("sub"), font=font(10), fill=MUTED)
         key = "pagebg_" + name
-        self.imgs[key] = ImageTk.PhotoImage(img)
+        self.imgs[key] = ImageTk.PhotoImage(img.convert("RGB"))
         lbl = tk.Label(master, image=self.imgs[key], bd=0)
         lbl.place(x=0, y=0)
 
@@ -878,11 +1138,7 @@ class App:
         self.text_btn("disconnect", self.t("disconnect"), 220, 34, self.wifi_disconnect, "quit", p, self.t("disconnect_tip")).place(x=788, y=230)
         self.text_btn("adb2", "ADB", 150, 32, self.check_binaries_verbose, "check", p, self.t("adb_tip")).place(x=552, y=286)
         self.text_btn("tray2", "TRAY", 150, 32, self.hide_to_tray, "tray", p, self.t("tray_tip")).place(x=712, y=286)
-        self.log = scrolledtext.ScrolledText(p, height=9, wrap="word", bg="#fafbfc", fg=hx(INK),
-                                             font=("Consolas", 9), insertbackground=hx(INK),
-                                             relief="flat", borderwidth=1, padx=8, pady=6)
-        self.log.configure(state="disabled")
-        self.log.place(x=552, y=334, width=506, height=180)
+        self.make_log(p, 552, 334, 506, 180)
         self.text_btn("clear", "CLEAR", 80, 24, self.clear_log, "clear", p, self.t("clear_tip")).place(x=978, y=300)
 
     def build_graphics_page(self):
@@ -906,22 +1162,10 @@ class App:
         for var in (self.res_var, self.fps_var, self.quality_var):
             var.trace_add("write", lambda *a: self.update_stats())
 
-        tips = {"ctrl": "ctrl_tip", "sound": "sound_tip", "top": "top_tip", "touch": "touch_tip"}
-        self.toggles = {}
-        for key, var, x in [("ctrl", self.ctrl_var, 16), ("sound", self.sound_var, 284),
-                            ("top", self.top_var, 552), ("touch", self.touch_var, 820)]:
-            self.photo("tog2_" + key, self.toggle_pil(var.get()))
-            lbl = tk.Label(p, image=self.imgs["tog2_" + key], bd=0, cursor="hand2")
-            lbl.place(x=x, y=372)
-            lbl.bind("<Button-1>", lambda e, v=var, k=key: self.flip_toggle(v, k))
-            ToolTip(lbl, self.t(tips[key]))
-            self.toggles[key] = lbl
-            self.focus_refs[key] = lbl
-
         self.photo("start_n", self.start_pil(False))
         self.photo("start_r", self.start_pil(True))
         self.start_lbl = tk.Label(p, image=self.imgs["start_n"], bd=0, cursor="hand2")
-        self.start_lbl.place(x=20, y=444)
+        self.start_lbl.place(x=20, y=380)
         self.start_lbl.bind("<Button-1>", lambda e: self.toggle_mirror())
         ToolTip(self.start_lbl, self.t("start_tip"))
 
@@ -929,7 +1173,7 @@ class App:
         self.photo("blur_btn_r", self.blur_btn_pil(True))
         self.blur_btn = tk.Label(p, image=self.imgs["blur_btn_n" if not self.blur_on else "blur_btn_r"],
                                  bd=0, cursor="hand2")
-        self.blur_btn.place(x=20, y=508)
+        self.blur_btn.place(x=20, y=470)
         self.blur_btn.bind("<Button-1>", lambda e: self.toggle_blur())
         ToolTip(self.blur_btn, self.t("blur_tip"))
         self.blur_toggles.append((self.blur_btn, "blur_graph"))
@@ -940,63 +1184,130 @@ class App:
         lbl.place(x=x + 14, y=126, width=308)
         return lbl
 
-    def build_settings_page(self):
-        p = self.pages["settings"]
+    def build_control_page(self):
+        p = self.pages["control"]
+        self.toggles = {}
+        tips = {"ctrl": "ctrl_tip", "top": "top_tip", "touch": "touch_tip"}
+        for key, var, x in [("ctrl", self.ctrl_var, 30), ("top", self.top_var, 382),
+                            ("touch", self.touch_var, 734)]:
+            self.photo("tog2_" + key, self.toggle_pil(var.get()))
+            lbl = tk.Label(p, image=self.imgs["tog2_" + key], bd=0, cursor="hand2")
+            lbl.place(x=x, y=130)
+            lbl.bind("<Button-1>", lambda e, v=var, k=key: self.flip_toggle(v, k))
+            ToolTip(lbl, self.t(tips[key]))
+            self.toggles[key] = lbl
+            self.focus_refs[key] = lbl
 
-        # Ліва колонка, верхня картка — підключення
-        self.photo("seg_settings", self.segmented_pil(self.mode.get()))
-        seg2 = tk.Label(p, image=self.imgs["seg_settings"], bd=0, cursor="hand2")
-        seg2.place(x=16, y=44)
-        seg2.bind("<Button-1>", self.toggle_mode)
-        ToolTip(seg2, self.t("seg_tip"))
-        self.segs.append(seg2)
+    def build_sound_page(self):
+        p = self.pages["sound"]
+        self.photo("tog2_sound", self.toggle_pil(self.sound_var.get()))
+        lbl = tk.Label(p, image=self.imgs["tog2_sound"], bd=0, cursor="hand2")
+        lbl.place(x=30, y=130)
+        lbl.bind("<Button-1>", lambda e: self.flip_toggle(self.sound_var, "sound"))
+        ToolTip(lbl, self.t("sound_tip"))
+        self.toggles["sound"] = lbl
+        self.focus_refs["sound"] = lbl
 
-        ip2 = tk.Entry(p, textvariable=self.ip_var, bg="#fafbfc", fg=hx(INK),
+    def build_connect_page(self):
+        p = self.pages["connect"]
+
+        self.photo("seg_conn", self.segmented_pil(self.mode.get()))
+        seg = tk.Label(p, image=self.imgs["seg_conn"], bd=0, cursor="hand2")
+        seg.place(x=16, y=58)
+        seg.bind("<Button-1>", self.toggle_mode)
+        ToolTip(seg, self.t("seg_tip"))
+        self.segs.append(seg)
+
+        ip3 = tk.Entry(p, textvariable=self.ip_var, bg="#fafbfc", fg=hx(INK),
                        insertbackground=hx(INK), bd=1, relief="solid",
                        font=("Segoe UI", 9), disabledbackground="#fafbfc",
                        disabledforeground=hx(MUTED))
-        ip2.place(x=16, y=116, width=488, height=26)
-        ip2.configure(state="disabled")
-        ToolTip(ip2, self.t("ip_tip"))
-        self.ip_entries.append(ip2)
-        self.focus_refs["connect"] = ip2
-        self.text_btn("connect_set", self.t("connect"), 230, 34, self.wifi_connect,
-                      "plug", p, self.t("connect_tip")).place(x=16, y=164)
-        self.text_btn("disconnect_set", self.t("disconnect"), 230, 34, self.wifi_disconnect,
-                      "quit", p, self.t("disconnect_tip")).place(x=274, y=164)
+        ip3.place(x=16, y=180, width=488, height=26)
+        ip3.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
+        ToolTip(ip3, self.t("ip_tip"))
+        self.ip_entries.append(ip3)
+        self.focus_refs["connect"] = ip3
 
-        # Ліва колонка, нижня картка — налаштування
+        self.text_btn("conn_go", self.t("connect"), 236, 34, self.wifi_connect,
+                      "plug", p, self.t("connect_tip")).place(x=16, y=224)
+        self.text_btn("conn_no", self.t("disconnect"), 236, 34, self.wifi_disconnect,
+                      "quit", p, self.t("disconnect_tip")).place(x=268, y=224)
+        self.text_btn("conn_auto", self.t("find_wifi"), 488, 34, self.wifi_auto,
+                      "wifi", p, self.t("find_wifi_tip")).place(x=16, y=274)
+        self.text_btn("conn_adb", "ADB", 150, 32, self.check_binaries_verbose,
+                      "check", p, self.t("adb_tip")).place(x=16, y=376)
+        self.text_btn("conn_tray", "TRAY", 150, 32, self.hide_to_tray,
+                      "tray", p, self.t("tray_tip")).place(x=182, y=376)
+
+        self.make_log(p, 552, 50, 506, 440)
+        self.text_btn("conn_clear", "CLEAR", 80, 24, self.clear_log,
+                      "clear", p, self.t("clear_tip")).place(x=978, y=8)
+
+    def build_lang_page(self):
+        p = self.pages["lang"]
         self.lang_combo = ttk.Combobox(p, state="readonly", values=list(LANGS.values()), width=20)
         self.lang_combo.set(LANGS[self.lang])
-        self.lang_combo.place(x=16, y=374, width=488)
+        self.lang_combo.place(x=16, y=100, width=488)
         self.lang_combo.bind("<<ComboboxSelected>>", self.on_language)
         self.focus_refs["lang"] = self.lang_combo
+
+    def build_theme_page(self):
+        p = self.pages["theme"]
         theme_vals = [THEMES[k][1][self.lang] for k in THEMES]
         self.theme_combo = ttk.Combobox(p, state="readonly", values=theme_vals, width=20)
-        self.theme_combo.place(x=16, y=440, width=488)
+        self.theme_combo.place(x=16, y=100, width=488)
         self.theme_combo.set(THEMES[self.theme][1][self.lang])
         self.theme_combo.bind("<<ComboboxSelected>>", self.on_theme)
         self.focus_refs["theme"] = self.theme_combo
 
-        self.photo("tog_set_blur", self.toggle_pil(self.blur_on))
-        blur_toggle = tk.Label(p, image=self.imgs["tog_set_blur"], bd=0, cursor="hand2")
-        blur_toggle.place(x=16, y=486)
+        design_vals = [DESIGNS[k][self.lang] for k in DESIGNS]
+        self.design_combo = ttk.Combobox(p, state="readonly", values=design_vals, width=20)
+        self.design_combo.place(x=16, y=200, width=488)
+        self.design_combo.set(DESIGNS[self.design][self.lang])
+        self.design_combo.bind("<<ComboboxSelected>>", self.on_design)
+        ToolTip(self.design_combo, self.t("design_tip"))
+
+        self.photo("tog_theme_blur", self.toggle_pil(self.blur_on))
+        blur_toggle = tk.Label(p, image=self.imgs["tog_theme_blur"], bd=0, cursor="hand2")
+        blur_toggle.place(x=16, y=310)
         blur_toggle.bind("<Button-1>", lambda e: self.toggle_blur())
         ToolTip(blur_toggle, self.t("blur_tip"))
-        self.blur_toggles.append((blur_toggle, "blur_settings"))
+        self.blur_toggles.append((blur_toggle, "blur_theme"))
         bl = tk.Label(p, text=self.t("blur_on") if self.blur_on else self.t("blur_off"),
-                      fg=hx(INK), bg="#ffffff", font=("Segoe UI", 10, "bold"))
-        bl.place(x=78, y=492)
+                      fg=hx(INK), bg="#fafbfc", font=("Segoe UI", 10, "bold"))
+        bl.place(x=78, y=316)
         self.blur_labels.append(bl)
 
-        # Права картка — інформація та оновлення
-        self.text_btn("upd_settings", self.t("check_updates"), 488, 40,
-                      self.check_updates, "update", p, self.t("update_tip")).place(x=552, y=80)
-        self.ver_info = tk.Label(p, text=f"{self.t('current')}: {APP_VERSION}",
-                                 fg=hx(INK), bg="#ffffff", font=("Segoe UI", 11))
-        self.ver_info.place(x=552, y=140)
-        self.text_btn("help_set", self.t("help_tip"), 488, 36,
-                      self.show_help, "help", p).place(x=552, y=190)
+    def build_ios_page(self):
+        p = self.pages["ios"]
+        col = {"off": MUTED, "listen": self.accent, "conn": (22, 163, 74)}.get(
+            self.ios_status_kind, DANGER)
+        self.ios_status_lbl = tk.Label(p, text=self.t("ios_status_off"), fg=hx(col),
+                                       bg="#fafbfc", font=("Segoe UI", 10, "bold"),
+                                       anchor="w", justify="left", wraplength=470)
+        self.ios_status_lbl.place(x=16, y=70, width=488, height=34)
+        ToolTip(self.ios_status_lbl, self.t("ios_steps"))
+
+        self.photo("ios_start", self.ios_btn_pil(self.ios_receiver is not None))
+        self.ios_start_lbl = tk.Label(p, image=self.imgs["ios_start"], bd=0, cursor="hand2")
+        self.ios_start_lbl.place(x=16, y=114)
+        self.ios_start_lbl.bind("<Button-1>", lambda e: self.ios_toggle_receiver())
+        ToolTip(self.ios_start_lbl, self.t("ios_start") + " / " + self.t("ios_stop"))
+
+        self.photo("tog2_ios_audio", self.toggle_pil(self.ios_audio_var.get()))
+        tog = tk.Label(p, image=self.imgs["tog2_ios_audio"], bd=0, cursor="hand2")
+        tog.place(x=16, y=176)
+        tog.bind("<Button-1>", lambda e: self.ios_audio_flip())
+        ToolTip(tog, self.t("ios_audio_tip"))
+        self.toggles["ios_audio"] = tog
+        albl = tk.Label(p, text=self.t("ios_audio"), fg=hx(INK), bg="#fafbfc",
+                        font=("Segoe UI", 10, "bold"))
+        albl.place(x=78, y=181)
+
+        self.ios_screen = tk.Label(p, text=self.t("ios_idle"), bg="#0b0d10", fg="#8b93a1",
+                                   font=("Segoe UI", 10), wraplength=320, justify="center")
+        self.ios_screen.place(x=552, y=50, width=506, height=480)
+        self.ios_set_status(self.ios_status_kind)
 
     def build_update_page(self):
         p = self.pages["update"]
@@ -1036,6 +1347,17 @@ class App:
         self.rebuild()
         self.refresh_devices()
 
+    def on_design(self, _e=None):
+        val = self.design_combo.get()
+        for code, labels in DESIGNS.items():
+            if labels[self.lang] == val:
+                self.design = code
+                break
+        self.build_root_background()
+        self.build_toolbar()
+        self.rebuild()
+        self.refresh_devices()
+
     def update_stats(self):
         if hasattr(self, "res_lbl"):
             self.res_lbl.configure(text=self.res_var.get())
@@ -1049,12 +1371,198 @@ class App:
 
     def toggle_mode(self, _e=None):
         self.mode.set("wifi" if self.mode.get() == "usb" else "usb")
+        self.update_segs()
+
+    def update_segs(self):
         for i, seg in enumerate(self.segs):
             key = f"seg_all_{i}"
             self.imgs[key] = ImageTk.PhotoImage(self.segmented_pil(self.mode.get()).convert("RGBA"))
             seg.configure(image=self.imgs[key])
         for entry in self.ip_entries:
             entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
+
+    def wifi_auto(self):
+        """Wi-Fi підключення без введення IP: adb mdns services (+ автовмикання tcpip)."""
+        if not self.check_binaries():
+            return
+        self.log_line("[mdns] scanning for wireless adb devices...")
+
+        def scan():
+            code, out = run_cmd([ADB, "mdns", "services"], timeout=15)
+            if code != 0 and out:
+                self.log_line("[mdns] " + out)
+            found = []
+            for line in (out or "").splitlines():
+                if "._adb-tls-connect._tcp" in line:
+                    for part in line.split():
+                        if re.match(r"^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$", part):
+                            found.append(part)
+            return found
+
+        addrs = scan()
+        if not addrs:
+            serial = self.selected_serial()
+            if serial and "." not in serial and ":" not in serial:
+                self.log_line("[adb] enabling tcpip 5555 on " + serial)
+                run_cmd([ADB, "-s", serial, "tcpip", "5555"], timeout=20)
+                time.sleep(2)
+                addrs = scan()
+        if not addrs:
+            self.log_line(self.t("find_wifi_none"))
+            self.set_status("WI-FI: NOT FOUND", DANGER)
+            return
+        addr = addrs[0]
+        self.ip_var.set(addr)
+        self.mode.set("wifi")
+        self.update_segs()
+        code, out = run_cmd([ADB, "connect", addr], timeout=20)
+        self.log_line(out or ("connected" if code == 0 else "error"))
+        self.set_status("WI-FI: " + addr, self.accent)
+        self.refresh_devices()
+
+    # ---------- iOS / AirPlay ----------
+    def ios_settings(self):
+        if self.ios_settings_obj is None and IOSSettings is not None:
+            try:
+                self.ios_settings_obj = IOSSettings(default_name="CastScreen")
+            except Exception:  # noqa: BLE001
+                self.ios_settings_obj = None
+        return self.ios_settings_obj
+
+    def ios_toggle_receiver(self):
+        if IOSReceiver is None:
+            messagebox.showerror(APP_NAME, self.t("ios_import_err") + "\n" + IOS_IMPORT_ERR)
+            return
+        if self.ios_receiver is not None:
+            self.ios_stop_receiver()
+        else:
+            self.ios_start_receiver()
+
+    def ios_start_receiver(self):
+        try:
+            st = self.ios_settings()
+            if st is None:
+                raise RuntimeError(IOS_IMPORT_ERR or "iphone_mirror not available")
+            st["audio"] = bool(self.ios_audio_var.get())
+            st.save()
+            self.ios_receiver = IOSReceiver(st, self.ios_on_frame, self.ios_on_event)
+            self.ios_receiver.start()
+            self.ios_set_status("listen")
+            self.set_status("AIRPLAY STARTED", self.accent)
+        except Exception as e:  # noqa: BLE001
+            self.ios_receiver = None
+            self.ios_set_status("error", str(e))
+            messagebox.showerror(APP_NAME, str(e))
+
+    def ios_stop_receiver(self):
+        r = self.ios_receiver
+        self.ios_receiver = None
+        if r is not None:
+            threading.Thread(target=self._ios_stop_worker, args=(r,), daemon=True).start()
+        with self.ios_frame_lock:
+            self.ios_frame = None
+        self.ios_set_status("off")
+        self.set_status("AIRPLAY STOPPED", MUTED)
+
+    @staticmethod
+    def _ios_stop_worker(r):
+        try:
+            r.stop()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def ios_audio_flip(self):
+        self.ios_audio_var.set(not self.ios_audio_var.get())
+        self.photo("tog2_ios_audio", self.toggle_pil(self.ios_audio_var.get()))
+        if "ios_audio" in getattr(self, "toggles", {}):
+            self.toggles["ios_audio"].configure(image=self.imgs["tog2_ios_audio"])
+        st = self.ios_settings()
+        if st is not None:
+            st["audio"] = bool(self.ios_audio_var.get())
+            st.save()
+        self.set_status("IOS AUDIO " + ("ON" if self.ios_audio_var.get() else "OFF"), self.accent)
+
+    def ios_set_status(self, kind, extra=""):
+        self.ios_status_kind = kind
+        texts = {"off": self.t("ios_status_off"), "listen": self.t("ios_status_wait"),
+                 "conn": self.t("ios_status_conn")}
+        if kind == "error":
+            txt = extra or "ERROR"
+        else:
+            txt = texts.get(kind, kind)
+            if extra:
+                txt = txt + " — " + extra
+        if hasattr(self, "ios_status_lbl"):
+            col = {"off": MUTED, "listen": self.accent, "conn": (22, 163, 74)}.get(
+                kind, DANGER if kind == "error" else INK)
+            self.ios_status_lbl.configure(text=txt, fg=hx(col))
+        if hasattr(self, "ios_start_lbl"):
+            running = self.ios_receiver is not None
+            self.photo("ios_start", self.ios_btn_pil(running))
+            self.ios_start_lbl.configure(image=self.imgs["ios_start"])
+
+    def ios_btn_pil(self, running):
+        img = Image.new("RGBA", (488, 44), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        if running:
+            fill, col, text = (250, 240, 240), DANGER, self.t("ios_stop")
+            d.rounded_rectangle((0, 0, 487, 43), radius=8, fill=fill, outline=col, width=2)
+            icon(d, "stop", 26, 22, col, 18)
+        else:
+            fill, col, text = self.accent, WHITE, self.t("ios_start")
+            d.rounded_rectangle((0, 0, 487, 43), radius=8, fill=fill, outline=fill, width=1)
+            icon(d, "play", 26, 22, col, 18)
+        d.text((52, 22), text, font=font(14, True), fill=col, anchor="lm")
+        return img
+
+    def ios_on_frame(self, img, _w, _h):
+        """Викликається з потоку декодера — лише зберігаємо останній кадр."""
+        with self.ios_frame_lock:
+            self.ios_frame = img
+
+    def ios_on_event(self, event, info):
+        self.ios_event_queue.put((event, info))
+
+    def _ios_handle_event(self, event, info):
+        if event == "listening":
+            self.ios_set_status("listen", str(info.get("name", "")))
+        elif event == "connecting":
+            who = info.get("name") or info.get("model") or info.get("ip") or ""
+            self.ios_set_status("conn", str(who))
+            self.set_status("IOS CONNECTED", (22, 163, 74))
+        elif event == "mirror_stopped":
+            self.ios_set_status("listen")
+            self.set_status("IOS MIRROR STOPPED", self.accent)
+        elif event == "error":
+            msg = str(info.get("message", "error"))
+            self.ios_set_status("error", msg)
+            self.set_status("IOS ERROR", DANGER)
+
+    def ios_render_loop(self):
+        """Головний потік: черга подій + малювання кадрів iPhone (~25 fps)."""
+        try:
+            while True:
+                ev, info = self.ios_event_queue.get_nowait()
+                self._ios_handle_event(ev, info)
+            frame = None
+            with self.ios_frame_lock:
+                frame, self.ios_frame = self.ios_frame, None
+            if frame is not None and getattr(self, "ios_screen", None) is not None:
+                pil = Image.fromarray(frame[:, :, [2, 1, 0]])
+                bw, bh = 506, 480
+                scale = min(bw / pil.width, bh / pil.height)
+                tw, th = max(1, int(pil.width * scale)), max(1, int(pil.height * scale))
+                pil = pil.resize((tw, th), Image.LANCZOS)
+                canvas = Image.new("RGB", (bw, bh), (11, 13, 16))
+                canvas.paste(pil, ((bw - tw) // 2, (bh - th) // 2))
+                self.imgs["ios_screen"] = ImageTk.PhotoImage(canvas)
+                self.ios_screen.configure(image=self.imgs["ios_screen"], text="")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.root.after(40, self.ios_render_loop)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------- Блюр екрана ----------
     def toggle_blur(self):
@@ -1166,7 +1674,7 @@ class App:
             pystray.MenuItem("Show window", self.tray_show, default=True),
             pystray.MenuItem("Quit completely", self.tray_quit),
         )
-        self.icon = pystray.Icon(APP_NAME, image, f"{APP_NAME} — Android Mirror", menu)
+        self.icon = pystray.Icon(APP_NAME, image, f"{APP_NAME} — Android / iOS Mirror", menu)
         threading.Thread(target=self.icon.run, daemon=True).start()
 
     def tray_show(self, *_):
@@ -1190,6 +1698,8 @@ class App:
             self.blur_overlay = None
         if self.mirror_running():
             self.stop_mirror()
+        if self.ios_receiver is not None:
+            self.ios_stop_receiver()
         if self.icon is not None:
             try:
                 self.icon.stop()
@@ -1200,13 +1710,25 @@ class App:
         self.root.destroy()
 
     # ---------- Утиліти ----------
+    def make_log(self, p, x, y, w, h):
+        lg = scrolledtext.ScrolledText(p, height=9, wrap="word", bg="#fafbfc", fg=hx(INK),
+                                       font=("Consolas", 9), insertbackground=hx(INK),
+                                       relief="flat", borderwidth=1, padx=8, pady=6)
+        lg.configure(state="disabled")
+        lg.place(x=x, y=y, width=w, height=h)
+        self.logs.append(lg)
+        self.log = lg
+        return lg
+
     def log_line(self, text):
-        if not hasattr(self, "log"):
-            return
-        self.log.configure(state="normal")
-        self.log.insert("end", text.rstrip() + "\n")
-        self.log.see("end")
-        self.log.configure(state="disabled")
+        for lg in getattr(self, "logs", []):
+            try:
+                lg.configure(state="normal")
+                lg.insert("end", text.rstrip() + "\n")
+                lg.see("end")
+                lg.configure(state="disabled")
+            except Exception:  # noqa: BLE001
+                pass
 
     def update_log_line(self, text):
         self.update_log.configure(state="normal")
@@ -1215,9 +1737,13 @@ class App:
         self.update_log.configure(state="disabled")
 
     def clear_log(self):
-        self.log.configure(state="normal")
-        self.log.delete("1.0", "end")
-        self.log.configure(state="disabled")
+        for lg in getattr(self, "logs", []):
+            try:
+                lg.configure(state="normal")
+                lg.delete("1.0", "end")
+                lg.configure(state="disabled")
+            except Exception:  # noqa: BLE001
+                pass
 
     def set_status(self, text, color=None):
         self.status.configure(text=text, fg=hx(color or self.accent))
