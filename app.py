@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-CastScreen 2.0 — Android + iOS дзеркалінг без водяного знака.
+CastScreen 2.1 — Android + iOS дзеркалінг без водяного знака.
 Окрема сторінка на кожен пункт меню, дизайн «скло» / «матовий»,
 перемикач ANDROID | IOS, AirPlay-ресівер для iPhone (без введення IP),
 Wi-Fi підключення Android без введення IP (adb mdns).
@@ -27,7 +27,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.0"
+APP_VERSION = "2.1"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -113,6 +113,8 @@ T = {
         "cast_hint": ("CAST — ПК приймає екран телефона (Miracast), без кабелю й ADB.\n"
                       "Натисни «ПРИЙМАЧ», потім на телефоні: Налаштування → Транслювати "
                       "→ назва цього ПК."),
+        "usb_hint": ("Режим USB — підключення кабелем, IP-адреса не потрібна.\n"
+                     "Увімкни «Отладку по USB» у телефоні, підключи кабель і підтверди дозвіл."),
         "connect": "ПІДКЛЮЧИТИ", "disconnect": "ВІДКЛЮЧИТИ",
         "resolution": "РОЗДІЛЬНА", "frame_rate": "КАДРИ/С", "bitrate": "БІТРЕЙТ",
         "control": "КЕРУВАННЯ", "sound": "ЗВУК", "on_top": "ПОВЕРХ", "touches": "ДОТИКИ",
@@ -222,6 +224,8 @@ T = {
         "cast_hint": ("CAST — ПК принимает экран телефона (Miracast), без кабеля и ADB.\n"
                       "Нажми «ПРИЁМНИК», затем на телефоне: Настройки → Трансляция "
                       "→ имя этого ПК."),
+        "usb_hint": ("Режим USB — подключение кабелем, IP-адрес не нужен.\n"
+                     "Включи «Отладку по USB» в телефоне, подключи кабель и подтверди разрешение."),
         "connect": "ПОДКЛЮЧИТЬ", "disconnect": "ОТКЛЮЧИТЬ",
         "resolution": "РАЗРЕШЕНИЕ", "frame_rate": "КАДРЫ/С", "bitrate": "БИТРЕЙТ",
         "control": "УПРАВЛЕНИЕ", "sound": "ЗВУК", "on_top": "ПОВЕРХ", "touches": "КАСАНИЯ",
@@ -330,6 +334,8 @@ T = {
                       "in this mode — it is the phone screen streamed by Windows itself."),
         "cast_hint": ("CAST — the PC receives the phone screen (Miracast), no cable, no ADB.\n"
                       "Press \"RECEIVER\", then on the phone: Settings → Cast → this PC's name."),
+        "usb_hint": ("USB mode — connect with a cable, no IP address needed.\n"
+                     "Enable USB debugging on the phone, plug the cable and allow the prompt."),
         "connect": "CONNECT", "disconnect": "DISCONNECT",
         "resolution": "RESOLUTION", "frame_rate": "FRAME RATE", "bitrate": "BITRATE",
         "control": "CONTROL", "sound": "SOUND", "on_top": "ON TOP", "touches": "TOUCHES",
@@ -1157,12 +1163,13 @@ class App:
             self.page_header(d, 552, 14, "plug", self.t("connection"))
             d.rounded_rectangle((16, 50, 504, 300), radius=4, fill=(250, 251, 252), outline=BORDER, width=1)
             d.line((16, 76, 504, 76), fill=(226, 230, 235), width=1)
-            if self.mode.get() == "cast":
-                d.multiline_text((552, 112),
-                                 wrap_text(self.t("cast_hint"), 62),
-                                 font=font(9), fill=MUTED, spacing=5)
-            else:
+            m = self.mode.get()
+            if m == "wifi":
                 d.text((552, 158), self.t("address"), font=font(10, True), fill=MUTED)
+            else:
+                key = "cast_hint" if m == "cast" else "usb_hint"
+                d.multiline_text((552, 112), wrap_text(self.t(key), 62),
+                                 font=font(9), fill=MUTED, spacing=5)
         elif name == "graphics":
             self.card(d, (0, 0, TAB_W - 2, 300))
             self.card(d, (0, 316, TAB_W - 2, TAB_H - 2))
@@ -1206,9 +1213,13 @@ class App:
             self.card(d, (536, 0, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "plug", self.t("connection"))
             self.page_header(d, 552, 14, "check", "ADB LOG")
-            if self.mode.get() != "cast":
+            m = self.mode.get()
+            if m == "wifi":
                 d.text((16, 158), self.t("address"), font=font(10, True), fill=MUTED)
                 d.text((16, 330), self.t("find_wifi_tip"), font=font(8), fill=MUTED)
+            elif m != "cast":
+                d.multiline_text((16, 158), wrap_text(self.t("usb_hint"), 62),
+                                 font=font(9), fill=MUTED, spacing=5)
         elif name == "lang":
             self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "globe", self.t("settings_lang"))
@@ -1661,18 +1672,18 @@ class App:
         self.update_conn_mode()
 
     def update_conn_mode(self):
-        """Показує блок «Транслювати» або звичайні USB/Wi-Fi елементи (обидві сторінки)."""
-        cast = self.mode.get() == "cast"
+        """Режим визначає, що показати: USB — підказка, Wi-Fi — IP, CAST — трансляція."""
+        mode = self.mode.get()
         for attr in ("cast_widgets", "conn_widgets", "cast_widgets_dev", "conn_widgets_dev"):
+            show = (mode == "cast") if attr.startswith("cast_") else (mode == "wifi")
             for item in getattr(self, attr, []):
                 w, pos = item
-                show = cast if attr.startswith("cast_") else not cast
                 if show:
                     w.place(**pos)
                 else:
                     w.place_forget()
         for entry in self.ip_entries:
-            entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
+            entry.configure(state="normal" if mode == "wifi" else "disabled")
         # Перемальовуємо фон сторінок — там підписи залежать від режиму
         pages = getattr(self, "pages", {})
         for name in ("devices", "connect"):
