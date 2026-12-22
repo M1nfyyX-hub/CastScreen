@@ -73,6 +73,7 @@ T = {
         "find_wifi_none": "Wi-Fi пристроїв не знайдено. Підключи телефон по USB і увімкни «Отладку по Wi-Fi», потім повтори.",
         "design": "ДИЗАЙН", "design_tip": "Скло — напівпрозорий iOS-стиль, матовий — плоский",
         "design_glass": "Скло (як на iPhone)", "design_matte": "Матовий",
+        "dev_combo_tip": "Вибір моделі пристрою для дзеркаління",
         "blur_label_short": "БЛЮР ЕКРАНА (ДЕМО)",
         "help_control_note": ("ЛКМ — тап, перетягування — свайп, колесо — прокрутка. "
                               "Якщо гра вилітає (INJECT_EVENTS) — вимкни CONTROL."),
@@ -162,6 +163,7 @@ T = {
         "find_wifi_none": "Wi-Fi устройства не найдены. Подключи телефон по USB и включи «Отладку по Wi-Fi», затем повтори.",
         "design": "ДИЗАЙН", "design_tip": "Стекло — полупрозрачный iOS-стиль, матовый — плоский",
         "design_glass": "Стекло (как на iPhone)", "design_matte": "Матовый",
+        "dev_combo_tip": "Выбор модели устройства для зеркала",
         "blur_label_short": "БЛЮР ЭКРАНА (ДЕМО)",
         "help_control_note": ("ЛКМ — тап, перетаскивание — свайп, колесо — прокрутка. "
                               "Если игра вылетает (INJECT_EVENTS) — выключи CONTROL."),
@@ -251,6 +253,7 @@ T = {
         "find_wifi_none": "No Wi-Fi devices found. Connect the phone via USB, enable USB debugging (Wi-Fi), then retry.",
         "design": "DESIGN", "design_tip": "Glass — translucent iOS style, matte — flat",
         "design_glass": "Glass (iPhone style)", "design_matte": "Matte",
+        "dev_combo_tip": "Choose the device model to mirror",
         "blur_label_short": "SCREEN BLUR (DEMO)",
         "help_control_note": ("Left click — tap, drag — swipe, wheel — scroll. "
                               "If a game crashes (INJECT_EVENTS) — turn CONTROL off."),
@@ -630,13 +633,55 @@ class App:
         d.text((x + 22, y), text, font=font(12, True), fill=INK)
         d.line((x + 22, y + 18, x + 210, y + 18), fill=(232, 235, 239), width=1)
 
-    def build_root_background(self):
-        img = Image.new("RGB", (W, H), BG)
+    def glass_base(self, w, h):
+        """Світлий градієнт з м'якими кольоровими плямами — стиль «скло» як на iPhone."""
+        key = (w, h, self.accent)
+        cache = getattr(self, "_glass_cache", None)
+        if cache is None:
+            cache = self._glass_cache = {}
+        if key in cache:
+            return cache[key].copy()
+        img = Image.new("RGB", (w, h), (238, 242, 248))
         d = ImageDraw.Draw(img)
-        for x in range(0, W, 40):
-            d.line((x, 0, x, H), fill=GRID, width=1)
-        for y in range(0, H, 40):
-            d.line((0, y, W, y), fill=GRID, width=1)
+        top, bottom = (245, 248, 252), (228, 234, 243)
+        for y in range(h):
+            t = y / max(h - 1, 1)
+            c = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
+            d.line((0, y, w, y), fill=c)
+        pastel = tuple(int(self.accent[i] * 0.25 + 255 * 0.75) for i in range(3))
+        blobs = [
+            (int(-w * 0.10), int(-h * 0.15), int(w * 0.42), int(h * 0.45), pastel),
+            (int(w * 0.55), int(h * 0.50), int(w * 1.15), int(h * 1.25), (206, 226, 250)),
+            (int(w * 0.28), int(h * 0.72), int(w * 0.78), int(h * 1.18), (226, 237, 252)),
+        ]
+        for x0, y0, x1, y1, col in blobs:
+            d.ellipse((x0, y0, x1, y1), fill=col)
+        img = img.filter(ImageFilter.GaussianBlur(max(30, max(w, h) // 14)))
+        cache[key] = img
+        return img.copy()
+
+    def bg_color_at(self, x, y):
+        """Колір фону в точці — щоб віджети з суцільним bg зливалися зі «склом»."""
+        img = getattr(self, "root_bg_pil", None)
+        if img is None:
+            return hx(BG)
+        try:
+            px = img.getpixel((max(0, min(W - 1, x)), max(0, min(H - 1, y))))
+            return "#%02x%02x%02x" % px
+        except Exception:  # noqa: BLE001
+            return hx(BG)
+
+    def build_root_background(self):
+        if self.design == "glass":
+            img = self.glass_base(W, H)
+        else:
+            img = Image.new("RGB", (W, H), BG)
+            db = ImageDraw.Draw(img)
+            for x in range(0, W, 40):
+                db.line((x, 0, x, H), fill=GRID, width=1)
+            for y in range(0, H, 40):
+                db.line((0, y, W, y), fill=GRID, width=1)
+        d = ImageDraw.Draw(img)
         f = font(26, True)
         d.text((28, 12), "CAST", font=f, fill=INK)
         d.text((28 + d.textlength("CAST", font=f), 12), "SCREEN", font=f, fill=self.accent)
@@ -649,6 +694,7 @@ class App:
             w = int(d.textlength(text, font=fw)) + 22
             d.rounded_rectangle((x, 24, x + w, 48), radius=12, fill=WHITE, outline=col, width=1)
             d.text((x + 11, 30), text, font=fw, fill=col)
+        self.root_bg_pil = img
         self.set_bg("root", img)
 
     def set_bg(self, key, pil):
@@ -716,10 +762,14 @@ class App:
         if hasattr(self, "status"):
             self.status.destroy()
             self.bin_status.destroy()
-        self.status = tk.Label(self.root, text="READY", fg=hx(self.accent), bg=hx(BG),
+        if self.design == "glass":
+            sb_bg = self.bg_color_at(300, 700)
+        else:
+            sb_bg = hx(BG)
+        self.status = tk.Label(self.root, text="READY", fg=hx(self.accent), bg=sb_bg,
                                font=("Segoe UI", 9), anchor="w")
         self.status.place(x=28, y=692, width=560)
-        self.bin_status = tk.Label(self.root, text="", fg=hx(MUTED), bg=hx(BG),
+        self.bin_status = tk.Label(self.root, text="", fg=hx(MUTED), bg=sb_bg,
                                    font=("Segoe UI", 9), anchor="e")
         self.bin_status.place(x=1000, y=692, width=340)
 
@@ -865,7 +915,10 @@ class App:
         return glass
 
     def build_sidebar(self):
-        sb_bg = "#eef1f7" if self.design == "glass" else "#e4e8ee"
+        if self.design == "glass":
+            sb_bg = self.bg_color_at(SIDE_X + SIDE_W // 2, SIDE_Y + SIDE_H // 2)
+        else:
+            sb_bg = "#e4e8ee"
         self.sidebar = tk.Frame(self.root, bg=sb_bg)
         self.sidebar.place(x=SIDE_X, y=SIDE_Y, width=SIDE_W, height=SIDE_H)
         groups = [
@@ -1005,14 +1058,15 @@ class App:
         self.build_statusbar()
 
     def page_canvas_bg(self, name, master):
-        base = Image.new("RGB", (TAB_W, TAB_H), BG)
-        db = ImageDraw.Draw(base)
-        for x in range(0, TAB_W, 40):
-            db.line((x, 0, x, TAB_H), fill=GRID, width=1)
-        for y in range(0, TAB_H, 40):
-            db.line((0, y, TAB_W, y), fill=GRID, width=1)
         if self.design == "glass":
-            base = base.filter(ImageFilter.GaussianBlur(7))
+            base = self.glass_base(TAB_W, TAB_H)
+        else:
+            base = Image.new("RGB", (TAB_W, TAB_H), BG)
+            db = ImageDraw.Draw(base)
+            for x in range(0, TAB_W, 40):
+                db.line((x, 0, x, TAB_H), fill=GRID, width=1)
+            for y in range(0, TAB_H, 40):
+                db.line((0, y, TAB_W, y), fill=GRID, width=1)
         img = base.convert("RGBA")
         d = ImageDraw.Draw(img, "RGBA")
         if name == "devices":
@@ -1118,6 +1172,13 @@ class App:
         self.dev_hint = tk.Label(p, text=self.t("empty"), fg=hx(MUTED), bg="#fafbfc",
                                  font=("Segoe UI", 9), wraplength=480, justify="left")
         self.dev_hint.place(x=16, y=310, width=488)
+
+        # Вибір моделі пристрою — посередині, між картками «Пристрої» і «Підключення»
+        self.dev_combo = ttk.Combobox(p, state="readonly", font=("Segoe UI", 9))
+        self.dev_combo.place(x=248, y=8, width=300, height=26)
+        self.dev_combo.bind("<<ComboboxSelected>>", self.on_dev_combo)
+        ToolTip(self.dev_combo, self.t("dev_combo_tip"))
+        self.focus_refs["devcombo"] = self.dev_combo
 
         self.photo("seg", self.segmented_pil(self.mode.get()))
         self.seg = tk.Label(p, image=self.imgs["seg"], bd=0, cursor="hand2")
@@ -1793,6 +1854,11 @@ class App:
             disp = {"device": "READY", "unauthorized": "ALLOW USB DEBUG", "offline": "OFFLINE"}.get(state, state)
             self.tree.insert("", "end", values=(label, disp), tags=(serial,))
         count = sum(1 for _, s, _ in self.devices if s == "device")
+        if hasattr(self, "dev_combo"):
+            labels = [f"{m} ({s})" if m else s for s, _st, m in self.devices]
+            self.dev_combo.configure(values=labels)
+            if self.dev_combo.get() not in labels:
+                self.dev_combo.set("")
         if count == 0:
             self.dev_hint.configure(text=self.t("empty"))
             self.set_status("NO DEVICES", DANGER)
@@ -1804,6 +1870,34 @@ class App:
         sel = self.selected_serial()
         if sel:
             self.set_status("SELECTED: " + sel, self.accent)
+            self._sync_dev_combo(sel)
+
+    def _sync_dev_combo(self, serial):
+        """Підставляємо модель пристрою у комбібокс при виборі в дереві."""
+        if not hasattr(self, "dev_combo"):
+            return
+        for s, _st, model in self.devices:
+            if s == serial:
+                lbl = f"{model} ({serial})" if model else serial
+                if self.dev_combo.get() != lbl:
+                    self.dev_combo.set(lbl)
+                return
+
+    def on_dev_combo(self, _e=None):
+        """Вибір моделі у комбібоксі — виділяє пристрій у дереві."""
+        label = self.dev_combo.get()
+        if not label or not hasattr(self, "tree"):
+            return
+        for i, (serial, _state, model) in enumerate(self.devices):
+            lbl = f"{model} ({serial})" if model else serial
+            if lbl == label:
+                children = self.tree.get_children()
+                if i < len(children):
+                    self.tree.selection_set(children[i])
+                    self.tree.focus(children[i])
+                    self.tree.see(children[i])
+                self.set_status("SELECTED: " + serial, self.accent)
+                return
 
     def selected_serial(self):
         cur = self.tree.selection()
