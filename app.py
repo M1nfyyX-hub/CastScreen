@@ -655,6 +655,7 @@ class App:
         self.setup_tray()
         self.check_binaries()
         self.refresh_devices()
+        threading.Thread(target=self.cast_receiver_aumid, daemon=True).start()
         self.pump_log()
         self.ios_render_loop()
         self.blur_follow_loop()
@@ -1465,17 +1466,47 @@ class App:
         except Exception as e:  # noqa: BLE001
             self.log_line("[cast] " + str(e))
 
+    CAST_AUMID = "Microsoft.PPIProjection_cw5n1h2txyewy!App"
+
     def cast_start_receiver(self):
-        """Запускаємо вбудований приймач бездротового дисплея Windows (Miracast-сінк)."""
+        """Запускаємо вбудований приймач бездротового дисплея (Miracast).
+        Explorer НЕ використовуємо: якщо застосунку нема — відкриваємо параметри."""
+        aumid = self.cast_receiver_aumid()
+        if aumid:
+            try:
+                os.startfile("shell:AppsFolder\\" + aumid)
+                self.log_line("[cast] receiver started — on the phone open "
+                              "Settings → Cast and pick this PC")
+                self.set_status("CAST: RECEIVER ON", (22, 163, 74))
+                return
+            except Exception as e:  # noqa: BLE001
+                self.log_line("[cast] launch failed: " + str(e))
+        self.log_line("[cast] wireless display receiver is NOT installed on this PC")
+        self.log_line("[cast] Settings → System → Projecting to this PC → "
+                      "add optional feature «Wireless Display»")
+        self.set_status("CAST: NEED WIRELESS DISPLAY", DANGER)
+        self.cast_open_settings()
+
+    def cast_receiver_aumid(self):
+        """Пакет приймача Miracast (Microsoft.PPIProjection) встановлено? Кешуємо."""
+        if getattr(self, "_cast_aumid_cache", None) is not None:
+            return self._cast_aumid_cache
+        if getattr(self, "_cast_aumid_checked", False):
+            return None
+        aumid = None
         try:
-            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\Microsoft.PPIProjection_cw5n1h2txyewy!App"],
-                             creationflags=subprocess.CREATE_NO_WINDOW)
-            self.log_line("[cast] receiver started — on the phone open Транслювати / Cast "
-                          "and pick this PC")
-            self.set_status("CAST: RECEIVER ON", (22, 163, 74))
-        except Exception as e:  # noqa: BLE001
-            self.log_line("[cast] " + str(e))
-            self.cast_open_settings()
+            cmd = "$p = Get-AppxPackage -Name Microsoft.PPIProjection; if ($p) { 'OK' }"
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+            if "OK" in (r.stdout or ""):
+                aumid = self.CAST_AUMID
+        except Exception:  # noqa: BLE001
+            aumid = None
+        self._cast_aumid_checked = True
+        self._cast_aumid_cache = aumid
+        return aumid
 
     def build_lang_page(self):
         p = self.pages["lang"]
@@ -1603,10 +1634,21 @@ class App:
         self.photo("tog2_" + key, self.toggle_pil(var.get()))
         self.toggles[key].configure(image=self.imgs["tog2_" + key])
 
+    SEG_MODES = ("usb", "wifi", "cast")
+
     def toggle_mode(self, _e=None):
-        order = ["usb", "wifi", "cast"]
-        cur = self.mode.get()
-        self.mode.set(order[(order.index(cur) + 1) % len(order)] if cur in order else "wifi")
+        """Перемикач реагує на місце кліка: USB / Wi-Fi / CAST (а не по черзі)."""
+        idx = None
+        x = getattr(_e, "x", None)
+        if isinstance(x, (int, float)):
+            idx = int(x) // 162          # ширина одного сегмента в зображенні
+        if idx is None or idx < 0:
+            cur = self.mode.get()
+            idx = ((self.SEG_MODES.index(cur) + 1) % len(self.SEG_MODES)
+                   if cur in self.SEG_MODES else 0)
+        elif idx >= len(self.SEG_MODES):
+            idx = len(self.SEG_MODES) - 1
+        self.mode.set(self.SEG_MODES[idx])
         self.update_segs()
 
     def update_segs(self):
