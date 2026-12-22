@@ -924,7 +924,6 @@ class App:
         groups = [
             (self.t("group_main"), [
                 ("home", "nav_home", "home", "devices", None, False),
-                ("ios", "nav_ios", "phone", "ios", None, False),
                 ("update", "nav_update", "update", "update", None, False),
             ]),
             (self.t("group_monitor"), [
