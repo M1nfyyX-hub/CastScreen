@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon.png" alt="CastScreen" width="160">
+</p>
+
 # CastScreen 2.0
 
 Одне вікно Windows для **дзеркаління екрана Android та iPhone** — без водяного знака
