@@ -84,18 +84,35 @@ T = {
         "update_tip": "Перевірити оновлення на GitHub", "tray_tip": "Сховати вікно в трей",
         "quit_tip": "Вийти з програми",
         "blur_on": "БЛЮР: УВІМКН.", "blur_off": "БЛЮР: ВИМКН.",
-        "blur_tip": "Розмити / повернути екран (демо-режим)",
+        "blur_tip": "Розмити / повернути екран",
         "blur_label": "ДЕМО-РЕЖИМ · ЕКРАН РОЗМИТИЙ",
         "connect_tip": "Підключити по Wi-Fi",
         "disconnect_tip": "Відключити Wi-Fi", "adb_tip": "Перевірити ADB і scrcpy",
         "clear_tip": "Очистити журнал", "start_tip": "Почати / зупинити показ",
-        "seg_tip": "Перемкнути USB / Wi-Fi", "ip_tip": "IP-адреса телефону з портом",
+        "seg_tip": "Перемкнути спосіб підключення: USB / Wi-Fi / CAST", "ip_tip": "IP-адреса телефону з портом",
         "res_tip": "Роздільна здатність", "fps_tip": "Частота кадрів", "q_tip": "Якість (бітрейт)",
         "ctrl_tip": "Керувати телефоном з ПК", "sound_tip": "Передавати звук на ПК",
         "top_tip": "Поверх усіх вікон", "touch_tip": "Показувати дотики",
         "empty": "Підключи телефон по USB і натисни ⟳",
         "found": "Знайдено пристроїв: {n}. Обери потрібний.",
         "usb": "USB-КАБЕЛЬ", "wifi": "WI-FI", "address": "АДРЕСА",
+        "cast": "CAST",
+        "cast_title": "ТРАНСЛЮВАЦІЯ ЕКРАНА (ВБУДОВАНА)",
+        "cast_steps": (
+            "1. Комп і телефон — в одній Wi-Fi мережі.\n"
+            "2. Натисни «ПРИЙМАЧ» — ПК стане схожий на телевізор.\n"
+            "3. На телефоні: Налаштування → Транслювати → вибери назву цього ПК.\n"
+            "4. Екран телефона відкриється у вікні Windows «Підключення»."
+        ),
+        "cast_settings": "НАЛАШТУВАННЯ ПК",
+        "cast_settings_tip": "Відкрити параметри Windows «Проєктування на цей ПК»",
+        "cast_receiver": "ПРИЙМАЧ",
+        "cast_receiver_tip": "Запустити вбудований приймач бездротового дисплея (Miracast)",
+        "cast_note": ("Працює без кабелю і без ADB. Керування мишею в цьому режимі "
+                      "неможливе — це екран телефона, який транслюється системою Windows."),
+        "cast_hint": ("CAST — ПК приймає екран телефона (Miracast), без кабелю й ADB.\n"
+                      "Натисни «ПРИЙМАЧ», потім на телефоні: Налаштування → Транслювати "
+                      "→ назва цього ПК."),
         "connect": "ПІДКЛЮЧИТИ", "disconnect": "ВІДКЛЮЧИТИ",
         "resolution": "РОЗДІЛЬНА", "frame_rate": "КАДРИ/С", "bitrate": "БІТРЕЙТ",
         "control": "КЕРУВАННЯ", "sound": "ЗВУК", "on_top": "ПОВЕРХ", "touches": "ДОТИКИ",
@@ -115,11 +132,13 @@ T = {
             "2. Увімкни «Отладку по USB» у параметрах розробника.\n"
             "3. Підключи кабель і підтвердь дозвіл.\n"
             "4. «Пристрої» — обери телефон. «Графіка» — «ПОЧАТИ ПОКАЗ».\n"
-            "5. Wi-Fi без IP: «Підключення» → «ЗНАЙТИ ПО WI-FI».\n\n"
+            "5. Wi-Fi без IP: «Підключення» → «ЗНАЙТИ ПО WI-FI».\n"
+            "6. Транслювати (вбудована функція, без ADB): «Підключення» → CAST\n"
+            "   → «ПРИЙМАЧ», на телефоні Налаштування → Транслювати → цей ПК.\n\n"
             "Керування: ЛКМ — тап, тягнути — свайп, колесо — прокрутка.\n"
             "Тумблери CONTROL / ПОВЕРХ / ДОТИКИ — на сторінці «Керування».\n\n"
             "IOS (iPhone):\n"
-            "1. Сторінка «iPhone (iOS)» → «ЗАПУСТИТИ AIRPLAY».\n"
+            "1. Перемикач ANDROID | IOS угорі вікна → сторінка iPhone → «ЗАПУСТИТИ AIRPLAY».\n"
             "2. На iPhone: Центр керування → «Підключення до екрана» → CastScreen.\n"
             "3. iPhone і ПК мають бути в одній Wi-Fi мережі (перший запуск\n"
             "   попросить дозвіл брандмауера для приватних мереж).\n"
@@ -174,18 +193,35 @@ T = {
         "update_tip": "Проверить обновление на GitHub", "tray_tip": "Свернуть в трей",
         "quit_tip": "Выйти из программы",
         "blur_on": "БЛЮР: ВКЛ", "blur_off": "БЛЮР: ВЫКЛ",
-        "blur_tip": "Размыть / вернуть экран (демо-режим)",
+        "blur_tip": "Размыть / вернуть экран",
         "blur_label": "ДЕМО-РЕЖИМ · ЭКРАН РАЗМЫТ",
         "connect_tip": "Подключить по Wi-Fi",
         "disconnect_tip": "Отключить Wi-Fi", "adb_tip": "Проверить ADB и scrcpy",
         "clear_tip": "Очистить журнал", "start_tip": "Начать / остановить показ",
-        "seg_tip": "Переключить USB / Wi-Fi", "ip_tip": "IP-адрес телефона с портом",
+        "seg_tip": "Переключить способ подключения: USB / Wi-Fi / CAST", "ip_tip": "IP-адрес телефона с портом",
         "res_tip": "Разрешение", "fps_tip": "Частота кадров", "q_tip": "Качество (битрейт)",
         "ctrl_tip": "Управлять телефоном с ПК", "sound_tip": "Передавать звук на ПК",
         "top_tip": "Поверх всех окон", "touch_tip": "Показывать касания",
         "empty": "Подключи телефон по USB и нажми ⟳",
         "found": "Найдено устройств: {n}. Выбери нужное.",
         "usb": "USB-КАБЕЛЬ", "wifi": "WI-FI", "address": "АДРЕС",
+        "cast": "CAST",
+        "cast_title": "ТРАНСЛЯЦИЯ ЭКРАНА (ВСТРОЕННАЯ)",
+        "cast_steps": (
+            "1. Комп и телефон — в одной Wi-Fi сети.\n"
+            "2. Нажми «ПРИЁМНИК» — ПК станет похож на телевизор.\n"
+            "3. На телефоне: Настройки → Трансляция → выбери имя этого ПК.\n"
+            "4. Экран телефона откроется в окне Windows «Подключение»."
+        ),
+        "cast_settings": "НАСТРОЙКИ ПК",
+        "cast_settings_tip": "Открыть параметры Windows «Проецирование на этот ПК»",
+        "cast_receiver": "ПРИЁМНИК",
+        "cast_receiver_tip": "Запустить встроенный приёмник беспроводного дисплея (Miracast)",
+        "cast_note": ("Работает без кабеля и без ADB. Управление мышью в этом режиме "
+                      "невозможно — это экран телефона, который транслируется системой Windows."),
+        "cast_hint": ("CAST — ПК принимает экран телефона (Miracast), без кабеля и ADB.\n"
+                      "Нажми «ПРИЁМНИК», затем на телефоне: Настройки → Трансляция "
+                      "→ имя этого ПК."),
         "connect": "ПОДКЛЮЧИТЬ", "disconnect": "ОТКЛЮЧИТЬ",
         "resolution": "РАЗРЕШЕНИЕ", "frame_rate": "КАДРЫ/С", "bitrate": "БИТРЕЙТ",
         "control": "УПРАВЛЕНИЕ", "sound": "ЗВУК", "on_top": "ПОВЕРХ", "touches": "КАСАНИЯ",
@@ -205,11 +241,13 @@ T = {
             "2. Включи «Отладку по USB» в параметрах разработчика.\n"
             "3. Подключи кабель и подтверди разрешение.\n"
             "4. «Устройства» — выбери телефон. «Графика» — «НАЧАТЬ ПОКАЗ».\n"
-            "5. Wi-Fi без IP: «Подключение» → «НАЙТИ ПО WI-FI».\n\n"
+            "5. Wi-Fi без IP: «Подключение» → «НАЙТИ ПО WI-FI».\n"
+            "6. Трансляция (встроенная функция, без ADB): «Подключение» → CAST\n"
+            "   → «ПРИЁМНИК», на телефоне Настройки → Трансляция → этот ПК.\n\n"
             "Управление: ЛКМ — тап, тянуть — свайп, колесо — прокрутка.\n"
             "Тумблеры CONTROL / ПОВЕРХ / КАСАНИЯ — на странице «Управление».\n\n"
             "IOS (iPhone):\n"
-            "1. Страница «iPhone (iOS)» → «ЗАПУСТИТЬ AIRPLAY».\n"
+            "1. Переключатель ANDROID | IOS вверху окна → страница iPhone → «ЗАПУСТИТЬ AIRPLAY».\n"
             "2. На iPhone: Центр управления → «Стирание экрана» → CastScreen.\n"
             "3. iPhone и ПК должны быть в одной Wi-Fi сети (при первом запуске\n"
             "   запросится доступ брандмауера для частных сетей).\n"
@@ -264,18 +302,34 @@ T = {
         "update_tip": "Check GitHub for updates", "tray_tip": "Hide window to tray",
         "quit_tip": "Quit application",
         "blur_on": "BLUR: ON", "blur_off": "BLUR: OFF",
-        "blur_tip": "Blur / unblur the phone screen (demo mode)",
+        "blur_tip": "Blur / unblur the phone screen",
         "blur_label": "DEMO MODE · SCREEN BLURRED",
         "connect_tip": "Connect over Wi-Fi",
         "disconnect_tip": "Disconnect Wi-Fi", "adb_tip": "Check ADB and scrcpy",
         "clear_tip": "Clear log", "start_tip": "Start / stop mirroring",
-        "seg_tip": "Switch USB / Wi-Fi", "ip_tip": "Phone IP address with port",
+        "seg_tip": "Switch connection method: USB / Wi-Fi / CAST", "ip_tip": "Phone IP address with port",
         "res_tip": "Resolution", "fps_tip": "Frame rate", "q_tip": "Quality (bitrate)",
         "ctrl_tip": "Control phone from PC", "sound_tip": "Forward phone audio to PC",
         "top_tip": "Always on top", "touch_tip": "Show physical touches",
         "empty": "Connect phone via USB and press ⟳",
         "found": "Devices found: {n}. Choose one.",
         "usb": "USB CABLE", "wifi": "WI-FI", "address": "ADDRESS",
+        "cast": "CAST",
+        "cast_title": "SCREEN CAST (BUILT-IN)",
+        "cast_steps": (
+            "1. PC and phone on the same Wi-Fi network.\n"
+            "2. Press \"RECEIVER\" — the PC will act like a TV.\n"
+            "3. On the phone: Settings → Cast → pick this PC's name.\n"
+            "4. The phone screen opens in the Windows \"Connect\" window."
+        ),
+        "cast_settings": "PC SETTINGS",
+        "cast_settings_tip": "Open Windows \"Projecting to this PC\" settings",
+        "cast_receiver": "RECEIVER",
+        "cast_receiver_tip": "Start the built-in wireless display receiver (Miracast)",
+        "cast_note": ("Works without a cable and without ADB. Mouse control is not available "
+                      "in this mode — it is the phone screen streamed by Windows itself."),
+        "cast_hint": ("CAST — the PC receives the phone screen (Miracast), no cable, no ADB.\n"
+                      "Press \"RECEIVER\", then on the phone: Settings → Cast → this PC's name."),
         "connect": "CONNECT", "disconnect": "DISCONNECT",
         "resolution": "RESOLUTION", "frame_rate": "FRAME RATE", "bitrate": "BITRATE",
         "control": "CONTROL", "sound": "SOUND", "on_top": "ON TOP", "touches": "TOUCHES",
@@ -295,11 +349,13 @@ T = {
             "2. Enable USB debugging in Developer options.\n"
             "3. Connect the cable and allow USB debugging.\n"
             "4. Devices — choose your phone. Graphics — START MIRRORING.\n"
-            "5. Wi-Fi without IP: Connection → FIND OVER WI-FI.\n\n"
+            "5. Wi-Fi without IP: Connection → FIND OVER WI-FI.\n"
+            "6. Screen Cast (built-in, no ADB): Connection → CAST → RECEIVER,\n"
+            "   on the phone Settings → Cast → this PC.\n\n"
             "Control: left click — tap, drag — swipe, wheel — scroll.\n"
             "CONTROL / ON TOP / TOUCHES toggles live on the Control page.\n\n"
             "IOS (iPhone):\n"
-            "1. iPhone (iOS) page → START AIRPLAY.\n"
+            "1. ANDROID | IOS switch on top → iPhone page → START AIRPLAY.\n"
             "2. On iPhone: Control Center → Screen Mirroring → CastScreen.\n"
             "3. iPhone and PC must be on the same Wi-Fi network (first launch\n"
             "   asks for a firewall permission on private networks).\n"
@@ -601,6 +657,7 @@ class App:
         self.refresh_devices()
         self.pump_log()
         self.ios_render_loop()
+        self.blur_follow_loop()
 
     @property
     def accent(self):
@@ -838,31 +895,50 @@ class App:
         return img
 
     def segmented_pil(self, active):
-        img = Image.new("RGBA", (328, 34), (0, 0, 0, 0))
+        img = Image.new("RGBA", (488, 34), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         pale = tuple(int(self.accent[i] * 0.15 + 255 * 0.85) for i in range(3))
-        for i, (label, kind, on) in enumerate([(self.t("usb"), "plug", active == "usb"),
-                                                (self.t("wifi"), "wifi", active == "wifi")]):
-            x = i * 164
-            d.rounded_rectangle((x, 0, x + 158, 33), radius=7,
+        items = [(self.t("usb"), "plug", active == "usb"),
+                 (self.t("wifi"), "wifi", active == "wifi"),
+                 (self.t("cast"), "monitor", active == "cast")]
+        for i, (label, kind, on) in enumerate(items):
+            x = i * 162
+            d.rounded_rectangle((x, 0, x + 156, 33), radius=7,
                                 fill=pale if on else WHITE, outline=self.accent if on else BORDER, width=1)
-            icon(d, kind, x + 18, 17, self.accent if on else MUTED, 15)
-            d.text((x + 34, 17), label, font=font(10, True),
+            icon(d, kind, x + 16, 17, self.accent if on else MUTED, 14)
+            d.text((x + 30, 17), label, font=font(9, True),
                    fill=self.accent if on else MUTED, anchor="lm")
         return img
 
-    def start_pil(self, running):
-        img = Image.new("RGBA", (1040, 60), (0, 0, 0, 0))
+    def start_pil(self, running, w=1040):
+        img = Image.new("RGBA", (w, 60), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
+        f = font(19, True)
+        text = self.t("stop") if running else self.t("start")
+        tw = d.textlength(text, font=f)
+        total = 26 + 6 + tw
+        x0 = (w - total) / 2
+        icx = int(x0 + 10)
+        tx = x0 + 26
         if running:
-            d.rounded_rectangle((0, 0, 1039, 59), radius=8, fill=(250, 240, 240), outline=DANGER, width=2)
-            icon(d, "stop", 430, 30, DANGER, 20)
-            d.text((456, 30), self.t("stop"), font=font(19, True), fill=DANGER, anchor="lm")
+            d.rounded_rectangle((0, 0, w - 1, 59), radius=8, fill=(250, 240, 240), outline=DANGER, width=2)
+            icon(d, "stop", icx, 30, DANGER, 20)
+            d.text((tx, 30), text, font=f, fill=DANGER, anchor="lm")
         else:
-            d.rounded_rectangle((0, 0, 1039, 59), radius=8, fill=self.accent, outline=self.accent, width=1)
-            icon(d, "play", 408, 30, WHITE, 20)
-            d.text((434, 30), self.t("start"), font=font(19, True), fill=WHITE, anchor="lm")
+            d.rounded_rectangle((0, 0, w - 1, 59), radius=8, fill=self.accent, outline=self.accent, width=1)
+            icon(d, "play", icx, 30, WHITE, 20)
+            d.text((tx, 30), text, font=f, fill=WHITE, anchor="lm")
         return img
+
+    def sync_start_buttons(self):
+        """Синхронізує кнопки «ПОЧАТИ ПОКАЗ» на сторінках «Пристрої» і «Графіка»."""
+        running = self.mirror_running()
+        k1 = "start_r" if running else "start_n"
+        k2 = "start2_r" if running else "start2_n"
+        if hasattr(self, "start_lbl"):
+            self.start_lbl.configure(image=self.imgs[k1])
+        if hasattr(self, "start_lbl2"):
+            self.start_lbl2.configure(image=self.imgs[k2])
 
     def blur_btn_pil(self, on):
         text = self.t("blur_on") if on else self.t("blur_off")
@@ -1020,6 +1096,11 @@ class App:
         self.toggles = {}
         self.logs = []
         self.focus_refs = {}
+        self._page_bg_labels = {}
+        self.cast_widgets = []
+        self.conn_widgets = []
+        self.cast_widgets_dev = []
+        self.conn_widgets_dev = []
         s = ttk.Style()
         s.theme_use("clam")
         s.configure("Treeview", background="#fafbfc", fieldbackground="#fafbfc",
@@ -1075,7 +1156,12 @@ class App:
             self.page_header(d, 552, 14, "plug", self.t("connection"))
             d.rounded_rectangle((16, 50, 504, 300), radius=4, fill=(250, 251, 252), outline=BORDER, width=1)
             d.line((16, 76, 504, 76), fill=(226, 230, 235), width=1)
-            d.text((552, 158), self.t("address"), font=font(10, True), fill=MUTED)
+            if self.mode.get() == "cast":
+                d.multiline_text((552, 112),
+                                 wrap_text(self.t("cast_hint"), 62),
+                                 font=font(9), fill=MUTED, spacing=5)
+            else:
+                d.text((552, 158), self.t("address"), font=font(10, True), fill=MUTED)
         elif name == "graphics":
             self.card(d, (0, 0, TAB_W - 2, 300))
             self.card(d, (0, 316, TAB_W - 2, TAB_H - 2))
@@ -1119,8 +1205,9 @@ class App:
             self.card(d, (536, 0, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "plug", self.t("connection"))
             self.page_header(d, 552, 14, "check", "ADB LOG")
-            d.text((16, 158), self.t("address"), font=font(10, True), fill=MUTED)
-            d.text((16, 330), self.t("find_wifi_tip"), font=font(8), fill=MUTED)
+            if self.mode.get() != "cast":
+                d.text((16, 158), self.t("address"), font=font(10, True), fill=MUTED)
+                d.text((16, 330), self.t("find_wifi_tip"), font=font(8), fill=MUTED)
         elif name == "lang":
             self.card(d, (0, 0, TAB_W - 2, TAB_H - 2))
             self.page_header(d, 16, 14, "globe", self.t("settings_lang"))
@@ -1132,7 +1219,6 @@ class App:
             self.page_header(d, 16, 14, "palette", self.t("settings_theme"))
             d.text((16, 70), self.t("theme"), font=font(11, True), fill=INK)
             d.text((16, 170), self.t("design"), font=font(11, True), fill=INK)
-            d.text((16, 280), self.t("blur_label_short"), font=font(11, True), fill=INK)
             d.multiline_text((16, 360), wrap_text(self.t("design_tip"), 90),
                              font=font(9), fill=MUTED, spacing=5)
         elif name == "ios":
@@ -1151,8 +1237,19 @@ class App:
             d.text((16, 110), self.t("sub"), font=font(10), fill=MUTED)
         key = "pagebg_" + name
         self.imgs[key] = ImageTk.PhotoImage(img.convert("RGB"))
+        labels = getattr(self, "_page_bg_labels", None)
+        if labels is None:
+            labels = self._page_bg_labels = {}
+        old = labels.get(name)
+        if old is not None:
+            try:
+                old.destroy()
+            except Exception:  # noqa: BLE001
+                pass
         lbl = tk.Label(master, image=self.imgs[key], bd=0)
         lbl.place(x=0, y=0)
+        lbl.lower()          # фон завжди під віджетами
+        labels[name] = lbl
 
     def draw_page_bg(self, name, master):
         self.page_canvas_bg(name, master)
@@ -1194,12 +1291,37 @@ class App:
         self.ip_entry.configure(state="disabled")
         ToolTip(self.ip_entry, self.t("ip_tip"))
         self.ip_entries.append(self.ip_entry)
-        self.text_btn("connect", self.t("connect"), 220, 34, self.wifi_connect, "plug", p, self.t("connect_tip")).place(x=552, y=230)
-        self.text_btn("disconnect", self.t("disconnect"), 220, 34, self.wifi_disconnect, "quit", p, self.t("disconnect_tip")).place(x=788, y=230)
+        dev_go = self.text_btn("connect", self.t("connect"), 220, 34, self.wifi_connect, "plug", p, self.t("connect_tip"))
+        dev_no = self.text_btn("disconnect", self.t("disconnect"), 220, 34, self.wifi_disconnect, "quit", p, self.t("disconnect_tip"))
+        # Звичайні елементи USB / Wi-Fi на сторінці «Пристрої» (ховаються в режимі CAST)
+        self.conn_widgets_dev = [
+            (self.ip_entry, dict(x=552, y=185, width=470, height=26)),
+            (dev_go, dict(x=552, y=230)),
+            (dev_no, dict(x=788, y=230)),
+        ]
+        # Блок «Транслювати» (CAST) на сторінці «Пристрої»
+        dev_cast1 = self.text_btn("dev_cast_set", self.t("cast_settings"), 220, 34,
+                                  self.cast_open_settings, "monitor", p, self.t("cast_settings_tip"))
+        dev_cast2 = self.text_btn("dev_cast_rcv", self.t("cast_receiver"), 220, 34,
+                                  self.cast_start_receiver, "play", p, self.t("cast_receiver_tip"))
+        self.cast_widgets_dev = [
+            (dev_cast1, dict(x=552, y=176)),
+            (dev_cast2, dict(x=788, y=176)),
+        ]
+        self.update_conn_mode()
         self.text_btn("adb2", "ADB", 150, 32, self.check_binaries_verbose, "check", p, self.t("adb_tip")).place(x=552, y=286)
         self.text_btn("tray2", "TRAY", 150, 32, self.hide_to_tray, "tray", p, self.t("tray_tip")).place(x=712, y=286)
         self.make_log(p, 552, 334, 506, 180)
         self.text_btn("clear", "CLEAR", 80, 24, self.clear_log, "clear", p, self.t("clear_tip")).place(x=978, y=300)
+
+        # Кнопка «ПОЧАТИ ПОКАЗ» у вільній зоні під списком пристроїв
+        self.photo("start2_n", self.start_pil(False, 488))
+        self.photo("start2_r", self.start_pil(True, 488))
+        self.start_lbl2 = tk.Label(p, image=self.imgs["start2_r" if self.mirror_running() else "start2_n"],
+                                   bd=0, cursor="hand2")
+        self.start_lbl2.place(x=16, y=410)
+        self.start_lbl2.bind("<Button-1>", lambda e: self.toggle_mirror())
+        ToolTip(self.start_lbl2, self.t("start_tip"))
 
     def build_graphics_page(self):
         p = self.pages["graphics"]
@@ -1282,26 +1404,78 @@ class App:
                        insertbackground=hx(INK), bd=1, relief="solid",
                        font=("Segoe UI", 9), disabledbackground="#fafbfc",
                        disabledforeground=hx(MUTED))
-        ip3.place(x=16, y=180, width=488, height=26)
-        ip3.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
         ToolTip(ip3, self.t("ip_tip"))
         self.ip_entries.append(ip3)
         self.focus_refs["connect"] = ip3
 
-        self.text_btn("conn_go", self.t("connect"), 236, 34, self.wifi_connect,
-                      "plug", p, self.t("connect_tip")).place(x=16, y=224)
-        self.text_btn("conn_no", self.t("disconnect"), 236, 34, self.wifi_disconnect,
-                      "quit", p, self.t("disconnect_tip")).place(x=268, y=224)
-        self.text_btn("conn_auto", self.t("find_wifi"), 488, 34, self.wifi_auto,
-                      "wifi", p, self.t("find_wifi_tip")).place(x=16, y=274)
+        conn_go = self.text_btn("conn_go", self.t("connect"), 236, 34, self.wifi_connect,
+                                "plug", p, self.t("connect_tip"))
+        conn_no = self.text_btn("conn_no", self.t("disconnect"), 236, 34, self.wifi_disconnect,
+                                "quit", p, self.t("disconnect_tip"))
+        conn_auto = self.text_btn("conn_auto", self.t("find_wifi"), 488, 34, self.wifi_auto,
+                                  "wifi", p, self.t("find_wifi_tip"))
         self.text_btn("conn_adb", "ADB", 150, 32, self.check_binaries_verbose,
                       "check", p, self.t("adb_tip")).place(x=16, y=376)
         self.text_btn("conn_tray", "TRAY", 150, 32, self.hide_to_tray,
                       "tray", p, self.t("tray_tip")).place(x=182, y=376)
 
+        # Звичайні елементи USB / Wi-Fi (ховаються в режимі CAST)
+        self.conn_widgets = [
+            (ip3, dict(x=16, y=180, width=488, height=26)),
+            (conn_go, dict(x=16, y=224)),
+            (conn_no, dict(x=268, y=224)),
+            (conn_auto, dict(x=16, y=274)),
+        ]
+
+        # --- Режим CAST: підключення вбудованою функцією «Транслювати» (Miracast) ---
+        cast_title = tk.Label(p, text=self.t("cast_title"), fg=hx(INK), bg="#fafbfc",
+                              font=("Segoe UI", 10, "bold"))
+        cast_steps = tk.Label(p, text=self.t("cast_steps"), fg=hx(MUTED), bg="#fafbfc",
+                              font=("Segoe UI", 9), justify="left", anchor="nw",
+                              wraplength=488)
+        cast_set = self.text_btn("cast_set", self.t("cast_settings"), 236, 34,
+                                 self.cast_open_settings, "monitor", p,
+                                 self.t("cast_settings_tip"))
+        cast_rcv = self.text_btn("cast_rcv", self.t("cast_receiver"), 236, 34,
+                                 self.cast_start_receiver, "play", p,
+                                 self.t("cast_receiver_tip"))
+        cast_note = tk.Label(p, text=self.t("cast_note"), fg=hx(MUTED), bg="#fafbfc",
+                             font=("Segoe UI", 8), justify="left", anchor="nw",
+                             wraplength=488)
+        self.cast_widgets = [
+            (cast_title, dict(x=16, y=106)),
+            (cast_steps, dict(x=16, y=134)),
+            (cast_set, dict(x=16, y=300)),
+            (cast_rcv, dict(x=268, y=300)),
+            (cast_note, dict(x=16, y=346)),
+        ]
+        self.update_conn_mode()
+
         self.make_log(p, 552, 50, 506, 440)
         self.text_btn("conn_clear", "CLEAR", 80, 24, self.clear_log,
                       "clear", p, self.t("clear_tip")).place(x=978, y=8)
+
+    # ---------- Транслювати (Miracast) ----------
+    def cast_open_settings(self):
+        """Відкриваємо параметри Windows «Проєктування на цей ПК»."""
+        try:
+            os.startfile("ms-settings:connect")
+            self.log_line("[cast] opened: Settings → System → Projecting to this PC")
+            self.set_status("CAST: SETTINGS", self.accent)
+        except Exception as e:  # noqa: BLE001
+            self.log_line("[cast] " + str(e))
+
+    def cast_start_receiver(self):
+        """Запускаємо вбудований приймач бездротового дисплея Windows (Miracast-сінк)."""
+        try:
+            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\Microsoft.PPIProjection_cw5n1h2txyewy!App"],
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+            self.log_line("[cast] receiver started — on the phone open Транслювати / Cast "
+                          "and pick this PC")
+            self.set_status("CAST: RECEIVER ON", (22, 163, 74))
+        except Exception as e:  # noqa: BLE001
+            self.log_line("[cast] " + str(e))
+            self.cast_open_settings()
 
     def build_lang_page(self):
         p = self.pages["lang"]
@@ -1329,13 +1503,13 @@ class App:
 
         self.photo("tog_theme_blur", self.toggle_pil(self.blur_on))
         blur_toggle = tk.Label(p, image=self.imgs["tog_theme_blur"], bd=0, cursor="hand2")
-        blur_toggle.place(x=16, y=310)
+        blur_toggle.place(x=16, y=290)
         blur_toggle.bind("<Button-1>", lambda e: self.toggle_blur())
         ToolTip(blur_toggle, self.t("blur_tip"))
         self.blur_toggles.append((blur_toggle, "blur_theme"))
         bl = tk.Label(p, text=self.t("blur_on") if self.blur_on else self.t("blur_off"),
                       fg=hx(INK), bg="#fafbfc", font=("Segoe UI", 10, "bold"))
-        bl.place(x=78, y=316)
+        bl.place(x=78, y=296)
         self.blur_labels.append(bl)
 
     def build_ios_page(self):
@@ -1430,7 +1604,9 @@ class App:
         self.toggles[key].configure(image=self.imgs["tog2_" + key])
 
     def toggle_mode(self, _e=None):
-        self.mode.set("wifi" if self.mode.get() == "usb" else "usb")
+        order = ["usb", "wifi", "cast"]
+        cur = self.mode.get()
+        self.mode.set(order[(order.index(cur) + 1) % len(order)] if cur in order else "wifi")
         self.update_segs()
 
     def update_segs(self):
@@ -1440,6 +1616,29 @@ class App:
             seg.configure(image=self.imgs[key])
         for entry in self.ip_entries:
             entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
+        self.update_conn_mode()
+
+    def update_conn_mode(self):
+        """Показує блок «Транслювати» або звичайні USB/Wi-Fi елементи (обидві сторінки)."""
+        cast = self.mode.get() == "cast"
+        for attr in ("cast_widgets", "conn_widgets", "cast_widgets_dev", "conn_widgets_dev"):
+            for item in getattr(self, attr, []):
+                w, pos = item
+                show = cast if attr.startswith("cast_") else not cast
+                if show:
+                    w.place(**pos)
+                else:
+                    w.place_forget()
+        for entry in self.ip_entries:
+            entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
+        # Перемальовуємо фон сторінок — там підписи залежать від режиму
+        pages = getattr(self, "pages", {})
+        for name in ("devices", "connect"):
+            if name in pages:
+                try:
+                    self.draw_page_bg(name, pages[name])
+                except Exception:  # noqa: BLE001
+                    pass
 
     def wifi_auto(self):
         """Wi-Fi підключення без введення IP: adb mdns services (+ автовмикання tcpip)."""
@@ -1715,14 +1914,51 @@ class App:
             self.blur_overlay.attributes("-alpha", 1.0)
             self.blur_lbl = tk.Label(self.blur_overlay, bd=0)
             self.blur_lbl.pack(fill="both", expand=True)
-            self.blur_text = tk.Label(self.blur_overlay, text=self.t("blur_label"),
-                                      bg="#dfe4ea", fg=hx(INK),
-                                      font=("Segoe UI Semibold", 16))
-            self.blur_text.place(relx=0.5, rely=0.5, anchor="center")
+            self.make_overlay_clickthrough(self.blur_overlay)
+            self._blur_size = None
         self.blur_lbl.configure(image=self.frosted_image(w, h))
+        self._blur_size = (w, h)
         self.blur_overlay.geometry(f"{w}x{h}+{x}+{y}")
-        self.blur_text.configure(text=self.t("blur_label"))
         self.blur_overlay.lift()
+
+    def make_overlay_clickthrough(self, win):
+        """Накладка не блокує мишу — можна рухати вікно, і блюр їде разом з ним."""
+        try:
+            u = ctypes.windll.user32
+            GA_ROOT = 2
+            targets = [win.winfo_id()]
+            root = u.GetAncestor(targets[0], GA_ROOT)
+            if root:
+                targets.append(root)
+            for hwnd in targets:
+                style = u.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+                style |= 0x00000020  # WS_EX_TRANSPARENT — кліки проходять наскрізь
+                style |= 0x08000000  # WS_EX_NOACTIVATE — не краде фокус
+                u.SetWindowLongW(hwnd, -20, style)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def blur_follow_loop(self):
+        """Поки блюр увімкнено — накладка стежить за позицією вікна (150 мс)."""
+        try:
+            if self.blur_on and self.mirror_running() and getattr(self, "blur_overlay", None) is not None:
+                rect = self.find_phone_window()
+                if rect is None:
+                    self.root.update_idletasks()
+                    rect = (self.root.winfo_rootx(), self.root.winfo_rooty(),
+                            self.root.winfo_width(), self.root.winfo_height())
+                x, y, w, h = rect
+                if (w, h) != getattr(self, "_blur_size", None):
+                    self._blur_size = (w, h)
+                    self.blur_lbl.configure(image=self.frosted_image(w, h))
+                self.blur_overlay.geometry(f"{w}x{h}+{x}+{y}")
+                self.blur_overlay.lift()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.root.after(150, self.blur_follow_loop)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------- Трей ----------
     def setup_tray(self):
@@ -1986,7 +2222,7 @@ class App:
             self.proc = None
             return
         threading.Thread(target=self.read_output, args=(self.proc,), daemon=True).start()
-        self.start_lbl.configure(image=self.imgs["start_r"])
+        self.sync_start_buttons()
         self.set_status("MIRRORING", (22, 163, 74))
         if self.blur_on:
             self.root.after(600, self.apply_blur)
@@ -2014,8 +2250,7 @@ class App:
                 if msg == "__PROC_EXITED__":
                     if self.proc is not None:
                         self.proc = None
-                        if hasattr(self, "start_lbl"):
-                            self.start_lbl.configure(image=self.imgs["start_n"])
+                        self.sync_start_buttons()
                         self.set_status("STOPPED", self.accent)
                         self.log_line("■ Session finished.")
                 elif msg == "__INJECT_ERROR__":
@@ -2053,8 +2288,7 @@ class App:
         if self.blur_on and self.blur_overlay is not None:
             self.blur_overlay.destroy()
             self.blur_overlay = None
-        if hasattr(self, "start_lbl"):
-            self.start_lbl.configure(image=self.imgs["start_n"])
+        self.sync_start_buttons()
         self.set_status("READY", self.accent)
 
     # ---------- Оновлення ----------
@@ -2180,7 +2414,53 @@ class App:
         ttk.Button(frame, text="OK", command=win.destroy).pack(pady=(12, 0))
 
 
+_SINGLE_MUTEX = None
+
+
+def acquire_single_instance():
+    """Тільки одне вікно: якщо CastScreen вже запущений — активуємо його і виходимо."""
+    global _SINGLE_MUTEX
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        handle = k32.CreateMutexW(None, False, "CastScreen_2_SingleInstance_Mutex")
+        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS — вікна ще немає
+            _SINGLE_MUTEX = (k32, handle)   # тримає м'ютекс живим до кінця процесу
+            return True
+    except Exception:  # noqa: BLE001
+        return True
+    # Друга копія — виводимо на передній план уже відкрите вікно
+    try:
+        u = ctypes.windll.user32
+        found = []
+        EnumProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def cb(hwnd, _lparam):
+            if not u.IsWindowVisible(hwnd):
+                return True
+            n = u.GetWindowTextLengthW(hwnd)
+            if n:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                u.GetWindowTextW(hwnd, buf, n + 1)
+                title = buf.value
+                if title.startswith("CastScreen") and "—" not in title:
+                    found.append(hwnd)
+            return True
+
+        u.EnumWindows(EnumProc(cb), 0)
+        if found:
+            h = found[0]
+            u.ShowWindow(h, 9)               # SW_RESTORE
+            u.SetForegroundWindow(h)
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def main():
+    if not acquire_single_instance():
+        return
     root = tk.Tk()
     App(root)
     root.mainloop()
