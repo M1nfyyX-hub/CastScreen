@@ -22,12 +22,14 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 from tkinter import ttk, messagebox, scrolledtext
+from functools import lru_cache
+from pathlib import Path
 
 import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.5"
+APP_VERSION = "2.6"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -423,6 +425,33 @@ SCRCPY = os.path.join(SCRCPY_DIR, "scrcpy.exe")
 ADB = os.path.join(ADB_DIR, "adb.exe")
 ICO = os.path.join(ROOT, "castscreen.ico")
 UPDATE_CONFIG = os.path.join(ROOT, "update_config.json")
+APPEARANCE_CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "CastScreen" / "appearance.json"
+
+
+def load_appearance():
+    defaults = {"lang": "uk", "theme": "blue", "design": "glass"}
+    try:
+        saved = json.loads(APPEARANCE_CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return defaults
+    if not isinstance(saved, dict):
+        return defaults
+    for key, choices in (("lang", LANGS), ("theme", THEMES), ("design", DESIGNS)):
+        value = saved.get(key)
+        if isinstance(value, str) and value in choices:
+            defaults[key] = value
+    return defaults
+
+
+def save_appearance(lang, theme, design):
+    try:
+        APPEARANCE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        temporary = APPEARANCE_CONFIG.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"lang": lang, "theme": theme, "design": design}), encoding="utf-8")
+        temporary.replace(APPEARANCE_CONFIG)
+    except OSError:
+        return False
+    return True
 
 # AirPlay-ресіер для iOS (вкладений код github.com/0xCodez/iphone-mirror-windows, GPL-3.0)
 IOS_IMPORT_ERR = ""
@@ -437,6 +466,7 @@ except Exception as _e:  # noqa: BLE001
     IOS_IMPORT_ERR = str(_e)
 
 
+@lru_cache(maxsize=48)
 def font(size, bold=False):
     path = r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf"
     try:
@@ -633,9 +663,11 @@ def rgba(c, a=255):
     return (int(c[0]), int(c[1]), int(c[2]), int(a))
 
 
+@lru_cache(maxsize=96)
 def rr_mask(w, h, radius, scale=4):
     """Анти-аліасена маска закругленого прямокутника (L)."""
     w, h = max(1, int(w)), max(1, int(h))
+    scale = min(scale, 2) if w * h > 100_000 else scale
     m = Image.new("L", (w * scale, h * scale), 0)
     ImageDraw.Draw(m).rounded_rectangle(
         (0, 0, w * scale - 1, h * scale - 1),
@@ -645,7 +677,13 @@ def rr_mask(w, h, radius, scale=4):
 
 def rr_layer(w, h, radius, fill=None, outline=None, width=1, scale=4):
     """Анти-аліасений RGBA-шар із закругленим прямокутником."""
+    return _rounded_layer(w, h, radius, fill, outline, width, scale).copy()
+
+
+@lru_cache(maxsize=96)
+def _rounded_layer(w, h, radius, fill, outline, width, scale):
     w, h = max(1, int(w)), max(1, int(h))
+    scale = min(scale, 2) if w * h > 100_000 else scale
     img = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle(
@@ -952,9 +990,11 @@ class GlassSelect(tk.Label):
         active = self._open or self._focus
         if app.design == "glass":
             _soft_shadow(img, (2, 2, w - 3, h - 2), r, blur=3, color=(30, 50, 95, 40), dy=1)
-            fill = mix(accent, (255, 255, 255), 0.92) if not active else mix(accent, (255, 255, 255), 0.86)
-            outline = rgba(accent, 220) if active else (140, 160, 196, 230)
-            _panel_solid(img, (1, 1, w - 2, h - 2), r - 1, fill, outline=outline)
+            outline = rgba(accent, 220) if active else (255, 255, 255, 230)
+            app.glass_fill(img, (1, 1, w - 2, h - 2), r - 1, tint=0.42, blur=5,
+                           outline=outline, base=self._bg)
+            if active:
+                _tint_round(img, (2, 2, w - 3, h - 3), r - 2, rgba(accent, 18))
             hl = rr_layer(w - 2, h - 2, r - 1, outline=(255, 255, 255, 220), width=1)
             img.alpha_composite(hl, (2, 2))
             if self._hover and not active:
@@ -1843,9 +1883,12 @@ class App:
         self.ip_entries = []
         self.imgs = {}
         self.tips = {}
-        self.lang = "uk"
-        self.theme = "blue"
-        self.design = "glass"
+        appearance = load_appearance()
+        self.lang = appearance["lang"]
+        self.theme = appearance["theme"]
+        self.design = appearance["design"]
+        self.adb_busy = False
+        self.cast_busy = False
         self.platform = "android"
         self.ios_receiver = None
         self.ios_settings_obj = None
@@ -1903,28 +1946,28 @@ class App:
             cache = self._wallpaper_cache = {}
         if key in cache:
             return cache[key]
-        top, bottom = (248, 250, 255), (224, 232, 248)
-        img = Image.new("RGB", (W, H), top)
+        top, bottom = (245, 249, 255), mix(key, (235, 243, 255), 0.77)
+        img = Image.new("RGB", (1, H), top)
         px = img.load()
         for y in range(H):
             t = y / max(1, H - 1)
             c = mix(top, bottom, t * t * (3 - 2 * t) * 0.55 + t * 0.45)
-            for x in range(0, W):
-                px[x, y] = c
+            px[0, y] = c
+        img = img.resize((W, H))
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
         pale = mix(self.accent, (255, 255, 255), 0.55)
         soft = mix(self.accent, (176, 208, 255), 0.55)
-        od.ellipse((-260, -300, 580, 420), fill=pale + (150,))
+        od.ellipse((-260, -300, 580, 420), fill=pale + (205,))
         od.ellipse((820, -320, 1640, 400), fill=(172, 206, 255, 120))
         od.ellipse((-220, 420, 640, 1060), fill=(184, 220, 248, 112))
-        od.ellipse((660, 360, 1680, 1080), fill=soft + (112,))
+        od.ellipse((660, 360, 1680, 1080), fill=soft + (170,))
         od.ellipse((240, 470, 1100, 1160), fill=(196, 184, 255, 78))
         od.ellipse((980, 80, 1520, 640), fill=(255, 208, 234, 76))
         od.ellipse((40, 60, 680, 600), fill=(255, 255, 255, 115))
         od.ellipse((-160, 120, 240, 640), fill=pale + (80,))
         img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
-        img = img.filter(ImageFilter.GaussianBlur(72))
+        img = img.filter(ImageFilter.GaussianBlur(54))
         cache[key] = img
         return img
 
@@ -1960,9 +2003,12 @@ class App:
             r = 18 if radius is None else radius
             _soft_shadow(img, (x0, y0 + 1, x1, y1 + 1), r, blur=8,
                          color=(30, 47, 88, 38), dy=3)
-            self.glass_fill(img, box, r, tint=0.58, blur=16,
+            self.glass_fill(img, box, r, tint=0.34, blur=14,
                             outline=(255, 255, 255, 245),
-                            outer_hairline=(112, 132, 172, 78), base=base)
+                            outer_hairline=(112, 132, 172, 65), base=base)
+            rim = rr_layer(x1 - x0 - 1, y1 - y0 - 1, r - 1,
+                           outline=(255, 255, 255, 105), width=1)
+            img.alpha_composite(rim, (x0 + 1, y0 + 1))
         else:
             r = 10 if radius is None else radius
             _soft_shadow(img, (x0, y0 + 1, x1, y1 + 1), r, blur=5,
@@ -2316,7 +2362,7 @@ class App:
                     outline = (132, 150, 185, 108)
                     fg = INK
                     icon_col = accent
-                shape = rr_layer(w, h, r, fill=rgba(fill, 238), outline=outline, width=1)
+                shape = rr_layer(w, h, r, fill=rgba(fill, 190), outline=outline, width=1)
                 hl = rr_layer(max(2, w - 2), max(2, h - 2), max(1, r - 1),
                               outline=(255, 255, 255, 205), width=1)
                 shape.alpha_composite(hl, (1, 1))
@@ -2349,7 +2395,7 @@ class App:
         self.photo(key + "_n", make(False))
         self.photo(key + "_h", make(True))
         lbl = tk.Label(m, image=self.imgs[key + "_n"], bd=0, highlightthickness=0,
-                       cursor="hand2", bg=hx(BG))
+                       cursor="hand2", bg=bg or hx(BG))
         lbl.bind("<Enter>", lambda e: lbl.configure(image=self.imgs[key + "_h"]))
         lbl.bind("<Leave>", lambda e: lbl.configure(image=self.imgs[key + "_n"]))
         lbl.bind("<Button-1>", lambda e: cmd())
@@ -2621,7 +2667,7 @@ class App:
             _soft_shadow(panel_img, (5, 4, SIDE_W - 6, SIDE_H - 3), 20, blur=6,
                          color=(30, 48, 88, 38), dy=3)
             self.glass_fill(panel_img, (4, 2, SIDE_W - 5, SIDE_H - 4), 20,
-                            tint=0.52, blur=16, outline=(255, 255, 255, 240),
+                            tint=0.34, blur=14, outline=(255, 255, 255, 240),
                             outer_hairline=(112, 132, 172, 82), base=base)
         else:
             panel_img = Image.new("RGBA", (SIDE_W, SIDE_H), rgba(BG))
@@ -2679,6 +2725,7 @@ class App:
             lbl.bind("<Enter>", lambda e, it=item: self._sidebar_hover(it, True))
             lbl.bind("<Leave>", lambda e, it=item: self._sidebar_hover(it, False))
             item["widget"] = lbl
+            item["paint_state"] = (active, False)
             self.nav_items.append(item)
 
     def _sidebar_hover(self, item, on):
@@ -2690,6 +2737,10 @@ class App:
     def _update_sidebar_item(self, item):
         active = ((item["action"] is None and item["key"] == self.active_nav_key)
                   or (item["key"] == "blur" and self.blur_on))
+        state = (active, item.get("hover", False))
+        if state == item.get("paint_state"):
+            return
+        item["paint_state"] = state
         img = self.sidebar_item_pil(item["label"], item["kind"], active, item["badge"],
                                     item["bg"], hover=item.get("hover", False))
         self.photo(item["imgkey"], img)
@@ -2707,8 +2758,10 @@ class App:
 
     def nav_go(self, key, page, focus=None):
         self.active_nav_key = key
-        self.platform = "ios" if key == "ios" else "android"
-        if hasattr(self, "plat_lbl"):
+        platform = "ios" if key == "ios" else "android"
+        changed = platform != self.platform
+        self.platform = platform
+        if changed and hasattr(self, "plat_lbl"):
             bg = getattr(self, "_plat_bg_crop", None)
             if bg is None and getattr(self, "root_bg_pil", None) is not None:
                 bg = self.root_bg_pil.crop((1144, 78, 1340, 112)).convert("RGBA")
@@ -2778,6 +2831,7 @@ class App:
         self.focus_refs = {}
         self._page_bg_labels = {}
         self._page_pil = {}
+        self._connection_backgrounds = {}
         self._follow_bg = []
         self.cast_widgets = []
         self.conn_widgets = []
@@ -2806,9 +2860,8 @@ class App:
             self.pages[name] = f
         self.active_page = old if old in self.pages else "devices"
         self._ensure_page(self.active_page)
-        # build connection-related pages eagerly so device/mode state works
-        for _p in ("connect", "devices"):
-            self._ensure_page(_p)
+        # Device selection is shared by the connection and graphics pages.
+        self._ensure_page("devices")
         self.build_sidebar()
         self.show_page(self.active_page)
         self.build_statusbar()
@@ -3094,6 +3147,9 @@ class App:
             self._page_header(img, 20, 18, "update", self.t("update_card"), 1060)
 
         pil = img.convert("RGB")
+        self._show_page_background(name, master, pil)
+
+    def _show_page_background(self, name, master, pil):
         self._page_pil[name] = pil
         key = "pagebg_" + name
         self.imgs[key] = ImageTk.PhotoImage(pil)
@@ -3112,6 +3168,16 @@ class App:
         labels[name] = lbl
 
     def draw_page_bg(self, name, master):
+        if name in ("devices", "connect"):
+            key = (name, self.mode.get())
+            cached = self._connection_backgrounds.get(key)
+            if cached is not None:
+                if self._page_pil.get(name) is not cached:
+                    self._show_page_background(name, master, cached)
+                return
+            self.page_canvas_bg(name, master)
+            self._connection_backgrounds[key] = self._page_pil[name]
+            return
         self.page_canvas_bg(name, master)
 
     def build_devices_page(self):
@@ -3149,7 +3215,7 @@ class App:
         self.ip_entry = GlassEntry(p, self, self.page_bg_hex(page, 806, 183),
                                    552, 164, 508, 38, textvariable=self.ip_var,
                                    radius=12, font_size=10)
-        self.ip_entry.configure(state="disabled")
+        self.ip_entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
         ToolTip(self.ip_entry, self.t("ip_tip"))
         self.ip_entries.append(self.ip_entry)
         self._follow(self.ip_entry, page, 552, 164, 508, 38)
@@ -3364,7 +3430,16 @@ class App:
 
     def cast_start_receiver(self):
         """Start built-in Miracast receiver, or offer to install it if missing."""
-        aumid = self.cast_receiver_aumid()
+        if self.cast_busy:
+            return
+        self.cast_busy = True
+        self.set_status("CHECKING CAST...", self.accent)
+        def work():
+            self.log_queue.put(("cast_result", self.cast_receiver_aumid()))
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish_cast_receiver(self, aumid):
+        self.cast_busy = False
         if aumid:
             try:
                 os.startfile("shell:AppsFolder\\" + aumid)
@@ -3584,37 +3659,44 @@ class App:
 
     # ---------- Мова / тема ----------
     def on_language(self, _e=None):
+        previous = self.lang
         val = self.lang_combo.get()
         for code, name in LANGS.items():
             if name == val:
                 self.lang = code
                 break
-        self.build_root_background()
-        self.build_toolbar()
-        self.rebuild()
-        self.refresh_devices()
+        if self.lang != previous:
+            self.apply_appearance()
 
     def on_theme(self, _e=None):
+        previous = self.theme
         val = self.theme_combo.get()
         for code, d in THEMES.items():
             if d[1][self.lang] == val:
                 self.theme = code
                 break
-        self.build_root_background()
-        self.build_toolbar()
-        self.rebuild()
-        self.refresh_devices()
+        if self.theme != previous:
+            self.apply_appearance()
 
     def on_design(self, _e=None):
+        previous = self.design
         val = self.design_combo.get()
         for code, labels in DESIGNS.items():
             if labels[self.lang] == val:
                 self.design = code
                 break
+        if self.design != previous:
+            self.apply_appearance()
+
+    def apply_appearance(self):
+        selected = self.selected_serial()
+        saved = save_appearance(self.lang, self.theme, self.design)
         self.build_root_background()
         self.build_toolbar()
         self.rebuild()
-        self.refresh_devices()
+        self.populate_devices(self.devices, selected)
+        if not saved:
+            self.set_status("SETTINGS SAVE FAILED", DANGER)
 
     def update_stats(self):
         if hasattr(self, "res_lbl"):
@@ -3643,10 +3725,13 @@ class App:
                    if cur in self.SEG_MODES else 0)
         elif idx >= len(self.SEG_MODES):
             idx = len(self.SEG_MODES) - 1
-        self.mode.set(self.SEG_MODES[idx])
-        self.update_segs()
+        mode = self.SEG_MODES[idx]
+        if mode != self.mode.get():
+            self.mode.set(mode)
+            self.update_segs()
 
     def update_segs(self):
+        self.update_conn_mode()
         for i, seg in enumerate(self.segs):
             key = f"seg_all_{i}"
             width = 508 if seg.master is self.pages["devices"] else 486
@@ -3655,9 +3740,6 @@ class App:
             bg = self.page_crop(page, x, y, width, 36)
             self.imgs[key] = ImageTk.PhotoImage(self.segmented_pil(self.mode.get(), bg=bg, width=width).convert("RGBA"))
             seg.configure(image=self.imgs[key])
-        for entry in self.ip_entries:
-            entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
-        self.update_conn_mode()
 
     def update_conn_mode(self):
         """Режим визначає, що показати: USB — підказка, Wi-Fi — IP, CAST — трансляція."""
@@ -3674,7 +3756,7 @@ class App:
             entry.configure(state="normal" if mode == "wifi" else "disabled")
         pages = getattr(self, "pages", {})
         for name in ("devices", "connect"):
-            if name in pages:
+            if name in self._page_pil:
                 try:
                     self.draw_page_bg(name, pages[name])
                 except Exception:  # noqa: BLE001
@@ -3682,43 +3764,51 @@ class App:
         self._apply_follow_bg(("devices", "connect"))
 
     def wifi_auto(self):
-        """Wi-Fi підключення без введення IP: adb mdns services (+ автовмикання tcpip)."""
-        if not self.check_binaries():
+        if self.adb_busy or not self.check_binaries():
             return
+        self.adb_busy = True
+        self.set_status("SCANNING WI-FI...", self.accent)
+        serial = self.selected_serial()
         self.log_line("[mdns] scanning for wireless adb devices...")
 
-        def scan():
-            code, out = run_cmd([ADB, "mdns", "services"], timeout=15)
-            if code != 0 and out:
-                self.log_line("[mdns] " + out)
-            found = []
-            for line in (out or "").splitlines():
-                if "._adb-tls-connect._tcp" in line:
-                    for part in line.split():
-                        if re.match(r"^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$", part):
-                            found.append(part)
-            return found
-
-        addrs = scan()
-        if not addrs:
-            serial = self.selected_serial()
-            if serial and "." not in serial and ":" not in serial:
-                self.log_line("[adb] enabling tcpip 5555 on " + serial)
-                run_cmd([ADB, "-s", serial, "tcpip", "5555"], timeout=20)
+        def work():
+            messages = []
+            def scan():
+                code, out = run_cmd([ADB, "mdns", "services"], timeout=15)
+                if code and out:
+                    messages.append(out)
+                return [part for line in out.splitlines() if "._adb-tls-connect._tcp" in line
+                        for part in line.split() if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}:\d{1,5}", part)]
+            addresses = scan()
+            if not addresses and serial and "." not in serial and ":" not in serial:
+                messages.append("[adb] enabling tcpip 5555 on " + serial)
+                _, out = run_cmd([ADB, "-s", serial, "tcpip", "5555"], timeout=20)
+                messages.append(out)
                 time.sleep(2)
-                addrs = scan()
-        if not addrs:
-            self.log_line(self.t("find_wifi_none"))
-            self.set_status("WI-FI: NOT FOUND", DANGER)
-            return
-        addr = addrs[0]
-        self.ip_var.set(addr)
-        self.mode.set("wifi")
-        self.update_segs()
-        code, out = run_cmd([ADB, "connect", addr], timeout=20)
-        self.log_line(out or ("connected" if code == 0 else "error"))
-        self.set_status("WI-FI: " + addr, self.accent)
-        self.refresh_devices()
+                addresses = scan()
+            if not addresses:
+                return None, 1, messages
+            address = addresses[0]
+            code, out = run_cmd([ADB, "connect", address], timeout=20)
+            messages.append(out)
+            return address, code, messages
+
+        def finish(result):
+            address, code, messages = result
+            for message in messages:
+                if message:
+                    self.log_line(message)
+            if address is None:
+                self.log_line(self.t("find_wifi_none"))
+                self.set_status("WI-FI: NOT FOUND", DANGER)
+                return
+            self.ip_var.set(address)
+            if self.mode.get() == "wifi":
+                self.update_segs()
+            self.set_status("WI-FI: " + address, self.accent if code == 0 else DANGER)
+            self.refresh_devices()
+
+        self.run_adb_task(work, finish)
 
     # ---------- iOS / AirPlay ----------
     def ios_settings(self):
@@ -4181,24 +4271,45 @@ class App:
         return ok
 
     def check_binaries_verbose(self):
+        if self.adb_busy:
+            return
+        self.adb_busy = True
         self.clear_log()
-        for name, path, args in (("adb", ADB, ["version"]), ("scrcpy", SCRCPY, ["--version"])):
-            if not os.path.isfile(path):
-                self.log_line(f"  [X] {name}: not found")
-            else:
-                code, out = run_cmd([path] + args, timeout=10)
-                self.log_line(f"  [{'OK' if code == 0 else 'X'}] {name}: {out.splitlines()[0] if out else '-'}")
-        self.log_line("")
+        self.set_status("CHECKING BINARIES...", self.accent)
+        def work():
+            results = []
+            for name, path, args in (("adb", ADB, ["version"]), ("scrcpy", SCRCPY, ["--version"])):
+                if not os.path.isfile(path):
+                    results.append(f"  [X] {name}: not found")
+                else:
+                    code, out = run_cmd([path] + args, timeout=10)
+                    results.append(f"  [{'OK' if code == 0 else 'X'}] {name}: {out.splitlines()[0] if out else '-'}")
+            return results
+        def finish(results):
+            for result in results:
+                self.log_line(result)
+            self.log_line("")
+            self.set_status("READY", self.accent)
+        self.run_adb_task(work, finish)
 
     def refresh_devices(self):
         if not self.check_binaries() or not hasattr(self, "tree"):
             return
-        code, out = run_cmd([ADB, "devices", "-l"], timeout=15)
-        self.devices = []
+        if self.adb_busy:
+            return
+        self.adb_busy = True
+        self.set_status("SCANNING DEVICES...", self.accent)
+        def work():
+            return run_cmd([ADB, "devices", "-l"], timeout=15)
+        self.run_adb_task(work, self.finish_refresh_devices)
+
+    def finish_refresh_devices(self, result):
+        code, out = result
         if code != 0:
             self.log_line("[adb] " + out)
             self.set_status("ADB ERROR", DANGER)
             return
+        devices = []
         for line in out.splitlines()[1:]:
             line = line.strip()
             if not line or line.lower().startswith("daemon") or line.lower().startswith("*"):
@@ -4211,12 +4322,20 @@ class App:
                 if p.startswith("model:"):
                     model = p.split(":", 1)[1]
                     break
-            self.devices.append((serial, state, model))
+            devices.append((serial, state, model))
+        self.populate_devices(devices)
+
+    def populate_devices(self, devices, selected=None):
+        if selected is None:
+            selected = self.selected_serial()
+        self.devices = list(devices)
         self.tree.delete(*self.tree.get_children())
         for serial, state, model in self.devices:
             label = f"{model} ({serial})" if model else serial
             disp = {"device": "READY", "unauthorized": "ALLOW USB DEBUG", "offline": "OFFLINE"}.get(state, state)
-            self.tree.insert("", "end", values=(label, disp), tags=(serial,))
+            iid = self.tree.insert("", "end", values=(label, disp), tags=(serial,))
+            if serial == selected:
+                self.tree.selection_set(iid)
         count = sum(1 for _, s, _ in self.devices if s == "device")
         if hasattr(self, "dev_combo"):
             labels = [f"{m} ({s})" if m else s for s, _st, m in self.devices]
@@ -4229,6 +4348,15 @@ class App:
         else:
             self.dev_hint.configure(text=self.t("found", n=count))
             self.set_status(f"DEVICES: {count}", self.accent)
+
+    def run_adb_task(self, work, callback):
+        def worker():
+            try:
+                result = work()
+                self.log_queue.put(("adb_result", callback, result))
+            except Exception as error:
+                self.log_queue.put(("adb_error", str(error)))
+        threading.Thread(target=worker, daemon=True).start()
 
     def on_select_device(self, _e=None):
         sel = self.selected_serial()
@@ -4278,28 +4406,45 @@ class App:
         return val
 
     def wifi_connect(self):
-        if not self.check_binaries():
+        if self.adb_busy or not self.check_binaries():
             return
         address = self.ip_var.get().strip()
         if ":" not in address:
             messagebox.showerror(APP_NAME, self.t("ip_tip"))
             return
         serial = self.selected_serial()
-        if serial and "." not in serial and ":" not in serial:
-            code, out = run_cmd([ADB, "-s", serial, "tcpip", "5555"], timeout=20)
-            self.log_line(out or ("done" if code == 0 else "error"))
-        code, out = run_cmd([ADB, "connect", address], timeout=20)
-        self.log_line(out or ("done" if code == 0 else "error"))
-        self.refresh_devices()
-        if code == 0 and ("connected" in out.lower() or "already" in out.lower()):
-            self.set_status("WIFI OK", (22, 163, 74))
+        self.adb_busy = True
+        self.set_status("CONNECTING WI-FI...", self.accent)
+
+        def work():
+            messages = []
+            if serial and "." not in serial and ":" not in serial:
+                _, out = run_cmd([ADB, "-s", serial, "tcpip", "5555"], timeout=20)
+                messages.append(out)
+            code, out = run_cmd([ADB, "connect", address], timeout=20)
+            messages.append(out)
+            return code, messages
+
+        def finish(result):
+            code, messages = result
+            for message in messages:
+                self.log_line(message)
+            self.refresh_devices()
+            if code == 0 and any("connected" in message.lower() for message in messages):
+                self.set_status("WIFI OK", (22, 163, 74))
+
+        self.run_adb_task(work, finish)
 
     def wifi_disconnect(self):
-        if not self.check_binaries():
+        if self.adb_busy or not self.check_binaries():
             return
-        code, out = run_cmd([ADB, "disconnect"], timeout=15)
-        self.log_line("[adb] " + (out or "disconnected"))
-        self.refresh_devices()
+        self.adb_busy = True
+        self.set_status("DISCONNECTING WI-FI...", self.accent)
+        def finish(result):
+            code, out = result
+            self.log_line("[adb] " + (out or "disconnected"))
+            self.refresh_devices()
+        self.run_adb_task(lambda: run_cmd([ADB, "disconnect"], timeout=15), finish)
 
     # ---------- Зеркало ----------
     def mirror_running(self):
@@ -4385,6 +4530,15 @@ class App:
                         self.sync_start_buttons()
                         self.set_status("STOPPED", self.accent)
                         self.log_line("■ Session finished.")
+                elif isinstance(msg, tuple) and msg[0] == "cast_result":
+                    self.finish_cast_receiver(msg[1])
+                elif isinstance(msg, tuple) and msg[0] == "adb_result":
+                    self.adb_busy = False
+                    msg[1](msg[2])
+                elif isinstance(msg, tuple) and msg[0] == "adb_error":
+                    self.adb_busy = False
+                    self.log_line(msg[1])
+                    self.set_status("ADB ERROR", DANGER)
                 elif msg == "__INJECT_ERROR__":
                     self.show_inject_help()
                 elif isinstance(msg, tuple) and msg[0] == "update_ready":
