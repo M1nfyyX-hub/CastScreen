@@ -4458,28 +4458,28 @@ class App:
             req = urllib.request.Request(url, headers={"User-Agent": APP_NAME})
             with urllib.request.urlopen(req, timeout=15) as r:
                 data = json.load(r)
-            tag = data.get("tag_name", "")
-            self.root.after(0, lambda: self.show_latest_release(tag))
-            if ver_tuple(tag) <= ver_tuple(APP_VERSION):
-                self.root.after(0, lambda: messagebox.showinfo(APP_NAME, self.t("up_to_date", v=APP_VERSION)))
-            else:
-                self.pending_version = tag
-                def ask():
-                    self.update_busy = False
-                    ans = messagebox.askyesno(APP_NAME, self.t("new_version", v=tag, c=APP_VERSION))
-                    if ans:
-                        self.start_update_download(data)
-                self.root.after(0, ask)
+            self.root.after(0, lambda: self.handle_release(data))
         except urllib.error.HTTPError as e:
-            self.root.after(0, lambda code=e.code: messagebox.showerror(APP_NAME, f"GitHub {code}"))
-        except Exception as e:  # noqa: BLE001
-            self.root.after(0, lambda error=str(e): messagebox.showerror(APP_NAME, error))
-        finally:
-            self.root.after(0, self.finish_update_check)
+            self.root.after(0, lambda code=e.code: self.update_check_error(f"GitHub {code}"))
+        except Exception as e:
+            self.root.after(0, lambda error=str(e): self.update_check_error(error))
 
-    def finish_update_check(self):
-        if self._status_text != "DOWNLOADING...":
-            self.update_busy = False
+    def update_check_error(self, error):
+        self.update_busy = False
+        self.set_status("UPDATE ERROR", DANGER)
+        messagebox.showerror(APP_NAME, error)
+
+    def handle_release(self, data):
+        tag = data.get("tag_name", "")
+        self.show_latest_release(tag)
+        self.update_busy = False
+        self.set_status("READY", self.accent)
+        if ver_tuple(tag) <= ver_tuple(APP_VERSION):
+            messagebox.showinfo(APP_NAME, self.t("up_to_date", v=APP_VERSION))
+        else:
+            self.pending_version = tag
+            if messagebox.askyesno(APP_NAME, self.t("new_version", v=tag, c=APP_VERSION)):
+                self.start_update_download(data)
 
     def show_latest_release(self, tag):
         self._ensure_page("update")
