@@ -29,7 +29,8 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.6"
+APP_VERSION = "2.7"
+IOS_FPS_OPTIONS = (30, 60, 90, 120)
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -60,6 +61,9 @@ T = {
         "ios_status_wait": "СЛУХАЄ — відкрий Центр керування на iPhone",
         "ios_status_conn": "ПІДКЛЮЧЕННЯ",
         "ios_audio": "ЗВУК З IPHONE",
+        "ios_fps": "МАКСИМАЛЬНИЙ FPS",
+        "ios_fps_tip": "Запитана частота AirPlay. Застосовується при наступному підключенні; фактична залежить від iPhone.",
+        "ios_fps_actual": "Кадрів/с: {received} декодовано · {drawn} показано",
         "ios_audio_tip": "Передавати звук iPhone на ПК (застосується при наступному підключенні)",
         "ios_steps": (
             "1. iPhone і ПК — в одній Wi-Fi мережі.\n"
@@ -176,6 +180,9 @@ T = {
         "ios_status_wait": "СЛУШАЕТ — открой Центр управления на iPhone",
         "ios_status_conn": "ПОДКЛЮЧЕНИЕ",
         "ios_audio": "ЗВУК С IPHONE",
+        "ios_fps": "МАКСИМАЛЬНЫЙ FPS",
+        "ios_fps_tip": "Запрошенная частота AirPlay. Применяется при следующем подключении; фактическая зависит от iPhone.",
+        "ios_fps_actual": "Кадров/с: {received} декодировано · {drawn} показано",
         "ios_audio_tip": "Передавать звук iPhone на ПК (применится при следующем подключении)",
         "ios_steps": (
             "1. iPhone и ПК — в одной Wi-Fi сети.\n"
@@ -292,6 +299,9 @@ T = {
         "ios_status_wait": "LISTENING — open Control Center on iPhone",
         "ios_status_conn": "CONNECTING",
         "ios_audio": "IPHONE AUDIO",
+        "ios_fps": "MAXIMUM FPS",
+        "ios_fps_tip": "Requested AirPlay frame rate. Applies to the next connection; actual rate depends on the iPhone.",
+        "ios_fps_actual": "FPS: {received} decoded · {drawn} displayed",
         "ios_audio_tip": "Forward iPhone audio to PC (applies on next connection)",
         "ios_steps": (
             "1. iPhone and PC on the same Wi-Fi network.\n"
@@ -429,7 +439,7 @@ APPEARANCE_CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "CastS
 
 
 def load_appearance():
-    defaults = {"lang": "uk", "theme": "blue", "design": "glass"}
+    defaults = {"lang": "uk", "theme": "blue", "design": "glass", "ios_fps": 120}
     try:
         saved = json.loads(APPEARANCE_CONFIG.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -440,14 +450,18 @@ def load_appearance():
         value = saved.get(key)
         if isinstance(value, str) and value in choices:
             defaults[key] = value
+    fps = saved.get("ios_fps")
+    if isinstance(fps, int) and fps in IOS_FPS_OPTIONS:
+        defaults["ios_fps"] = fps
     return defaults
 
 
-def save_appearance(lang, theme, design):
+def save_appearance(lang, theme, design, ios_fps=120):
     try:
         APPEARANCE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
         temporary = APPEARANCE_CONFIG.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"lang": lang, "theme": theme, "design": design}), encoding="utf-8")
+        temporary.write_text(json.dumps({"lang": lang, "theme": theme, "design": design,
+                                         "ios_fps": ios_fps}), encoding="utf-8")
         temporary.replace(APPEARANCE_CONFIG)
     except OSError:
         return False
@@ -1896,6 +1910,18 @@ class App:
         self.ios_frame_lock = threading.Lock()
         self.ios_event_queue = queue.Queue()
         self.ios_status_kind = "off"
+        self.ios_generation = 0
+        self.ios_stopping = False
+        self.ios_stream_active = False
+        self.ios_device_name = "iPhone"
+        self.ios_last_frame = None
+        self.ios_source_size = None
+        self.ios_timer_active = False
+        self.ios_received_frames = 0
+        self.ios_drawn_frames = 0
+        self.ios_fps_since = time.perf_counter()
+        self.ios_fps_var = tk.StringVar(value=str(appearance["ios_fps"]))
+        self.ios_connection_fps = appearance["ios_fps"]
 
         self.mode = tk.StringVar(value="usb")
         self.ctrl_var = tk.BooleanVar(value=True)
@@ -2800,6 +2826,8 @@ class App:
         if name in self.pages:
             self.pages[name].tkraise()
         self.refresh_sidebar()
+        if name == "ios" and self.ios_stream_active and self.ios_last_frame is not None:
+            self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
     # ---------- Вкладки ----------
     def rebuild(self):
@@ -2808,7 +2836,7 @@ class App:
             var.trace_remove("write", trace)
         self._gfx_traces = []
         for attr in ("start_lbl", "start_lbl2", "blur_btn", "res_lbl", "fps_lbl",
-                     "quality_lbl", "ios_status_lbl", "ios_start_lbl", "ios_screen",
+                     "quality_lbl", "ios_status_lbl", "ios_start_lbl", "ios_screen", "ios_fps_lbl",
                      "latest_lbl", "update_log"):
             if hasattr(self, attr):
                 delattr(self, attr)
@@ -3131,10 +3159,10 @@ class App:
             self._inset_panel(img, (20, 70, 506, 128), 14, 66)
             self._inset_panel(img, (20, 198, 506, 244), 14, 44)
             if glass:
-                _tint_round(img, (24, 262, 502, 262), 0, (110, 132, 170, 42))
+                _tint_round(img, (24, 318, 502, 318), 0, (110, 132, 170, 42))
             else:
-                _tint_round(img, (24, 262, 502, 262), 0, rgba((224, 228, 234)))
-            wtxt(26, 278, self.t("ios_steps"), font(10), body_col, 460, spacing=6)
+                _tint_round(img, (24, 318, 502, 318), 0, rgba((224, 228, 234)))
+            wtxt(26, 330, self.t("ios_steps"), font(10), body_col, 460, spacing=5)
             if IOS_IMPORT_ERR:
                 wtxt(26, 486, self.t("ios_import_err"), font(9), DANGER, 456, spacing=5)
             _soft_shadow(img, (552, 80, 1057, 526), 26, blur=8,
@@ -3635,12 +3663,26 @@ class App:
                         font=("Segoe UI Semibold", 10), anchor="w")
         albl.place(x=102, y=211, width=380, height=22)
 
+        fps_title = tk.Label(p, text=self.t("ios_fps"), fg=hx(INK),
+                             bg=self.page_bg_hex(page, 100, 273), font=("Segoe UI Semibold", 10), anchor="w")
+        fps_title.place(x=26, y=258, width=210, height=28)
+        fps_select = GlassSelect(p, self, self.page_crop(page, 260, 251, 242, 34),
+                                 260, 251, 242, 34, values=[str(fps) for fps in IOS_FPS_OPTIONS],
+                                 textvariable=self.ios_fps_var, radius=11, font_size=10)
+        fps_select.bind("<<ComboboxSelected>>", self.ios_change_fps)
+        ToolTip(fps_select, self.t("ios_fps_tip"))
+        self.ios_fps_lbl = tk.Label(p, text=self.t("ios_fps_actual", received=0, drawn=0), fg=hx(MUTED),
+                                    bg=self.page_bg_hex(page, 200, 300), font=("Segoe UI", 9), anchor="w")
+        self.ios_fps_lbl.place(x=26, y=294, width=476, height=21)
+
         self._ios_screen_bg = self.page_crop(page, 552, 76, 506, 452)
         self.ios_screen = tk.Label(p, bd=0, highlightthickness=0,
                                    bg=self.page_bg_hex(page, 552, 76))
         self.ios_screen.place(x=552, y=76, width=506, height=452)
         self._set_ios_placeholder(self.ios_status_kind)
         self.ios_set_status(self.ios_status_kind)
+        if self.ios_stream_active and self.ios_last_frame is not None:
+            self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
     def build_update_page(self):
         p = self.pages["update"]
@@ -3690,7 +3732,7 @@ class App:
 
     def apply_appearance(self):
         selected = self.selected_serial()
-        saved = save_appearance(self.lang, self.theme, self.design)
+        saved = save_appearance(self.lang, self.theme, self.design, int(self.ios_fps_var.get()))
         self.build_root_background()
         self.build_toolbar()
         self.rebuild()
@@ -3820,6 +3862,8 @@ class App:
         return self.ios_settings_obj
 
     def ios_toggle_receiver(self):
+        if self.ios_stopping:
+            return
         if IOSReceiver is None:
             messagebox.showerror(APP_NAME, self.t("ios_import_err") + "\n" + IOS_IMPORT_ERR)
             return
@@ -3834,32 +3878,120 @@ class App:
             if st is None:
                 raise RuntimeError(IOS_IMPORT_ERR or "iphone_mirror not available")
             st["audio"] = bool(self.ios_audio_var.get())
+            self.ios_connection_fps = int(self.ios_fps_var.get())
+            st["fps"] = self.ios_connection_fps
             st.save()
-            self.ios_receiver = IOSReceiver(st, self.ios_on_frame, self.ios_on_event)
+            self.ios_generation += 1
+            generation = self.ios_generation
+            self.ios_receiver = IOSReceiver(
+                st,
+                lambda img, w, h: self.ios_on_frame(img, w, h, generation),
+                lambda event, info: self.ios_on_event(event, info, generation),
+            )
             self.ios_receiver.start()
             self.ios_set_status("listen")
             self.set_status("AIRPLAY STARTED", self.accent)
         except Exception as e:  # noqa: BLE001
             self.ios_receiver = None
+            self.ios_generation += 1
+            self.ios_stream_active = False
+            self.ios_clear_frame()
             self.ios_set_status("error", str(e))
             messagebox.showerror(APP_NAME, str(e))
 
     def ios_stop_receiver(self):
-        r = self.ios_receiver
+        if self.ios_stopping:
+            return
+        receiver = self.ios_receiver
         self.ios_receiver = None
-        if r is not None:
-            threading.Thread(target=self._ios_stop_worker, args=(r,), daemon=True).start()
+        self.ios_generation += 1
+        generation = self.ios_generation
+        self.ios_stream_active = False
+        self.ios_clear_frame()
         with self.ios_frame_lock:
             self.ios_frame = None
+        if receiver is not None:
+            self.ios_stopping = True
+            threading.Thread(target=self._ios_stop_worker, args=(receiver, generation), daemon=True).start()
         self.ios_set_status("off")
         self.set_status("AIRPLAY STOPPED", MUTED)
 
-    @staticmethod
-    def _ios_stop_worker(r):
+    def _ios_stop_worker(self, receiver, generation):
         try:
-            r.stop()
-        except Exception:  # noqa: BLE001
+            receiver.stop()
+        except Exception as error:
+            self.log_queue.put("[AirPlay] " + str(error))
+        finally:
+            self.ios_event_queue.put(("stopped", {}, generation))
+
+    def ios_change_fps(self):
+        fps = int(self.ios_fps_var.get())
+        save_appearance(self.lang, self.theme, self.design, fps)
+        settings = self.ios_settings()
+        if settings is not None:
+            settings["fps"] = fps
+            settings.save()
+        self.set_status(f"AIRPLAY MAX {fps} FPS", self.accent)
+
+    def ios_set_timer(self, enabled):
+        if self.ios_timer_active == enabled:
+            return
+        try:
+            timer = ctypes.windll.winmm
+            result = timer.timeBeginPeriod(1) if enabled else timer.timeEndPeriod(1)
+            if result == 0:
+                self.ios_timer_active = enabled
+        except (AttributeError, OSError):
             pass
+
+    def ios_update_fps(self, now):
+        elapsed = now - self.ios_fps_since
+        if elapsed < 1.0:
+            return
+        with self.ios_frame_lock:
+            received, self.ios_received_frames = self.ios_received_frames, 0
+        drawn, self.ios_drawn_frames = self.ios_drawn_frames, 0
+        self.ios_fps_since = now
+        if hasattr(self, "ios_fps_lbl"):
+            self.ios_fps_lbl.configure(text=self.t("ios_fps_actual", received=round(received / elapsed),
+                                                  drawn=round(drawn / elapsed)))
+
+    def ios_clear_frame(self):
+        self.ios_last_frame = None
+        self.ios_source_size = None
+        self.ios_set_timer(False)
+
+    def ios_draw_frame(self, frame, fresh=True):
+        self.ios_last_frame = frame
+        width, height = 506, 452
+        # Decode directly at the preview resolution. AirPlay can send a larger stream,
+        # but the embedded screen needs only the pixels that are actually displayed.
+        decoder = getattr(self.ios_receiver, "decoder", None)
+        if decoder is not None and self.ios_source_size is not None:
+            sw, sh = self.ios_source_size
+            if sw > 0 and sh > 0:
+                factor = min(1.0, width / sw, height / sh)
+                target = (max(16, int(sw * factor)), max(16, int(sh * factor)))
+                if decoder.target != target:
+                    decoder.target = target
+        if getattr(self, "ios_screen", None) is None or self.active_page != "ios":
+            return
+        scale = min(width / frame.width, height / frame.height)
+        size = (max(1, int(frame.width * scale)), max(1, int(frame.height * scale)))
+        fitted = frame if frame.size == size else frame.resize(size, Image.Resampling.BILINEAR)
+        canvas = Image.new("RGB", (width, height), (9, 11, 16))
+        canvas.paste(fitted, ((width - size[0]) // 2, (height - size[1]) // 2))
+        out = self._ios_screen_bg.copy()
+        out.paste(canvas, (0, 0), rr_mask(width, height, 24))
+        out.alpha_composite(rr_layer(width, height, 25, outline=(255, 255, 255, 62), width=1))
+        # Keep the same Tk image object for OBS and the label throughout playback.
+        photo = self.imgs.get("ios_screen")
+        if photo is None:
+            photo = self.imgs["ios_screen"] = ImageTk.PhotoImage(out.convert("RGB"))
+            self.ios_screen.configure(image=photo, text="")
+        else:
+            photo.paste(out.convert("RGB"))
+        self.ios_drawn_frames += int(fresh)
 
     def ios_audio_flip(self):
         self.ios_audio_var.set(not self.ios_audio_var.get())
@@ -3979,64 +4111,76 @@ class App:
         d.text((x0 + icon_sz + gap, cy + 0.5), text, font=f, fill=rgba(col), anchor="lm")
         return img.convert("RGB")
 
-    def ios_on_frame(self, img, _w, _h):
-        """Викликається з потоку декодера — лише зберігаємо останній кадр."""
+    def ios_on_frame(self, img, _w, _h, generation=None):
+        """The decoder thread only publishes its most recent frame."""
         with self.ios_frame_lock:
-            self.ios_frame = img
+            if generation is None or generation == self.ios_generation:
+                self.ios_frame = img
+                self.ios_source_size = (_w, _h)
+                self.ios_received_frames += 1
 
-    def ios_on_event(self, event, info):
-        self.ios_event_queue.put((event, info))
+    def ios_on_event(self, event, info, generation=None):
+        if generation is None:
+            generation = self.ios_generation
+        self.ios_event_queue.put((event, info, generation))
 
     def _ios_handle_event(self, event, info):
-        if event == "listening":
+        if event == "stopped":
+            self.ios_stopping = False
+        elif event == "listening":
             self.ios_set_status("listen", str(info.get("name", "")))
         elif event == "connecting":
-            who = info.get("name") or info.get("model") or info.get("ip") or ""
-            self.ios_set_status("conn", str(who))
+            self.ios_device_name = str(info.get("name") or info.get("model") or "iPhone")
+            self.ios_stream_active = True
+            self.ios_connection_fps = int(self.ios_fps_var.get())
+            self.ios_set_timer(True)
+            self.ios_fps_since = time.perf_counter()
+            with self.ios_frame_lock:
+                self.ios_received_frames = 0
+            self.ios_drawn_frames = 0
+            self.ios_set_status("conn", self.ios_device_name)
             self.set_status("IOS CONNECTED", (22, 163, 74))
         elif event == "mirror_stopped":
+            self.ios_stream_active = False
+            self.ios_clear_frame()
+            with self.ios_frame_lock:
+                self.ios_frame = None
             self.ios_set_status("listen")
             self.set_status("IOS MIRROR STOPPED", self.accent)
         elif event == "error":
+            self.ios_stream_active = False
+            self.ios_clear_frame()
             msg = str(info.get("message", "error"))
             self.ios_set_status("error", msg)
             self.set_status("IOS ERROR", DANGER)
 
     def ios_render_loop(self):
-        """Головний потік: черга подій + малювання кадрів iPhone (~25 fps)."""
+        """Consume decoder events and paint the independent iPhone window on Tk's thread."""
+        started = time.perf_counter()
         try:
             while True:
                 try:
-                    ev, info = self.ios_event_queue.get_nowait()
+                    event, info, generation = self.ios_event_queue.get_nowait()
                 except queue.Empty:
                     break
-                self._ios_handle_event(ev, info)
-            frame = None
+                if generation == self.ios_generation:
+                    self._ios_handle_event(event, info)
             with self.ios_frame_lock:
                 frame, self.ios_frame = self.ios_frame, None
-            if frame is not None and getattr(self, "ios_screen", None) is not None:
-                pil = Image.fromarray(frame[:, :, [2, 1, 0]])
-                bw, bh = 506, 452
-                scale = min(bw / pil.width, bh / pil.height)
-                tw, th = max(1, int(pil.width * scale)), max(1, int(pil.height * scale))
-                pil = pil.resize((tw, th), Image.LANCZOS)
-                canvas = Image.new("RGB", (bw, bh), (9, 11, 16))
-                canvas.paste(pil, ((bw - tw) // 2, (bh - th) // 2))
-                base = getattr(self, "_ios_screen_bg", None)
-                if base is None or base.size != (bw, bh):
-                    self._ios_screen_bg = self.page_crop("ios", 552, 76, bw, bh)
-                    base = self._ios_screen_bg
-                out = base.copy().convert("RGBA")
-                out.paste(canvas.convert("RGBA"), (0, 0), rr_mask(bw, bh, 24))
-                out.alpha_composite(rr_layer(bw, bh, 25, outline=(255, 255, 255, 62), width=1))
-                self.imgs["ios_screen"] = ImageTk.PhotoImage(out.convert("RGB"))
-                self.ios_screen.configure(image=self.imgs["ios_screen"], text="")
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            self.root.after(40, self.ios_render_loop)
-        except Exception:  # noqa: BLE001
-            pass
+            if self.ios_stream_active:
+                if frame is not None:
+                    height, width = frame.shape[:2]
+                    self.ios_draw_frame(Image.frombuffer("RGB", (width, height), frame, "raw", "BGRX", 0, 1))
+
+            self.ios_update_fps(time.perf_counter())
+        finally:
+            if self.ios_stream_active:
+                interval = 1000 / self.ios_connection_fps
+                elapsed = (time.perf_counter() - started) * 1000
+                delay = max(1, round(interval - elapsed))
+            else:
+                delay = 40
+            self.root.after(delay, self.ios_render_loop)
 
     # ---------- Блюр екрана ----------
     def toggle_blur(self):
@@ -4211,6 +4355,7 @@ class App:
             self.stop_mirror()
         if self.ios_receiver is not None:
             self.ios_stop_receiver()
+        self.ios_set_timer(False)
         if self.icon is not None:
             try:
                 self.icon.stop()
