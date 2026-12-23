@@ -853,6 +853,7 @@ class GlassSelect(tk.Label):
             self._trace = textvariable.trace_add("write", self._on_var)
             self.bind("<Destroy>", self._on_destroy)
         self._render()
+        self.place(x=x, y=y, width=self._iw, height=self._ih)
 
     def _on_destroy(self, _e=None):
         if self._trace is not None and self._var is not None:
