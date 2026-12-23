@@ -25,12 +25,13 @@ from tkinter import ttk, messagebox, scrolledtext
 from functools import lru_cache
 from pathlib import Path
 from android_embed import EmbeddedAndroidWindow
+import update_service
 
 import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.9"
+APP_VERSION = "2.10"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
 IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
@@ -4779,6 +4780,10 @@ class App:
                     self.set_status("ADB ERROR", DANGER)
                 elif msg == "__INJECT_ERROR__":
                     self.show_inject_help()
+                elif isinstance(msg, tuple) and msg[0] == "update_release":
+                    self.handle_release(msg[1])
+                elif isinstance(msg, tuple) and msg[0] == "update_check_error":
+                    self.update_check_error(msg[1])
                 elif isinstance(msg, tuple) and msg[0] == "update_ready":
                     self.update_ready(msg[1])
                 elif isinstance(msg, tuple) and msg[0] == "update_error":
@@ -4843,16 +4848,11 @@ class App:
         threading.Thread(target=self.fetch_release, args=(owner, repo), daemon=True).start()
 
     def fetch_release(self, owner, repo):
-        url = f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": APP_NAME})
-            with urllib.request.urlopen(req, timeout=15) as r:
-                data = json.load(r)
-            self.root.after(0, lambda: self.handle_release(data))
-        except urllib.error.HTTPError as e:
-            self.root.after(0, lambda code=e.code: self.update_check_error(f"GitHub {code}"))
-        except Exception as e:
-            self.root.after(0, lambda error=str(e): self.update_check_error(error))
+            data = update_service.latest_release(owner, repo)
+            self.log_queue.put(("update_release", data))
+        except Exception as error:
+            self.log_queue.put(("update_check_error", str(error)))
 
     def update_check_error(self, error):
         self.update_busy = False
@@ -4876,6 +4876,7 @@ class App:
         self.latest_lbl.configure(text=f"{self.t('latest')}: {tag}")
 
     def start_update_download(self, release):
+        tag = release["tag_name"]
         asset = next((a for a in release.get("assets", []) if a["name"].lower().endswith(".zip")), None)
         if asset is None:
             messagebox.showerror(APP_NAME, "No ZIP asset")
@@ -4884,69 +4885,29 @@ class App:
         self.set_status("DOWNLOADING...", self.accent)
         self._ensure_page("update")
         self.update_log_line("⬇ " + asset["name"])
-        threading.Thread(target=self.download_worker, args=(asset["browser_download_url"],), daemon=True).start()
+        threading.Thread(target=self.download_worker, args=(asset["browser_download_url"], tag), daemon=True).start()
 
-    def download_worker(self, url):
+    def download_worker(self, url, tag):
         try:
-            tmp_root = os.path.join(tempfile.gettempdir(), "CastScreenUpdate")
-            shutil.rmtree(tmp_root, ignore_errors=True)
-            os.makedirs(tmp_root, exist_ok=True)
-            zip_path = os.path.join(tmp_root, "update.zip")
-            urllib.request.urlretrieve(url, zip_path)
-            app_dir = os.path.join(tmp_root, "app")
-            shutil.unpack_archive(zip_path, app_dir)
-            if not os.path.isfile(os.path.join(app_dir, "CastScreen.exe")):
-                raise RuntimeError("No CastScreen.exe in archive")
-            self.log_queue.put(("update_ready", app_dir))
-        except Exception as e:  # noqa: BLE001
-            self.log_queue.put(("update_error", str(e)))
+            directory = update_service.download_release(url, tag)
+            self.log_queue.put(("update_ready", directory))
+        except Exception as error:
+            self.log_queue.put(("update_error", str(error)))
 
     def update_ready(self, app_dir):
         self.update_busy = False
-        ans = messagebox.askyesno(APP_NAME, self.t("update_ready_q"))
-        if not ans:
-            self.set_status("UPDATE DOWNLOADED", self.accent)
+        if not messagebox.askyesno(APP_NAME, self.t("update_ready_q")):
+            threading.Thread(target=update_service.cleanup_download, args=(Path(app_dir).parent,), daemon=True).start()
+            self.set_status("UPDATE CANCELED", self.accent)
             return
-        bat = os.path.join(tempfile.gettempdir(), "castscreen_update.bat")
-        vbs = os.path.join(tempfile.gettempdir(), "castscreen_shortcut.vbs")
-        dst = ROOT
-        ver = getattr(self, "pending_version", APP_VERSION)
-
-        # VBScript: створює ярлики CastScreen.lnk на робочих столах після оновлення
-        vbs_content = "\r\n".join([
-            'Set ws = CreateObject("WScript.Shell")',
-            'Set lnk = ws.CreateShortcut(WScript.Arguments(0))',
-            'lnk.TargetPath = WScript.Arguments(1) & "\\CastScreen.exe"',
-            'lnk.WorkingDirectory = WScript.Arguments(1)',
-            'lnk.IconLocation = WScript.Arguments(1) & "\\castscreen.ico,0"',
-            f'lnk.Description = "CastScreen {APP_VERSION} - Android / iOS Mirror"',
-            'lnk.Save',
-        ]) + "\r\n"
-        with open(vbs, "w", encoding="ascii", newline="") as f:
-            f.write(vbs_content)
-
-        exe = os.path.join(dst, "CastScreen.exe")
-        lines = [
-            "@echo off", "chcp 65001 >nul", "ping -n 5 127.0.0.1 >nul",
-            f'if not exist "{dst}" md "{dst}"',
-            f'xcopy /E /Y /I /Q "{app_dir}\\*" "{dst}\\" >nul',
-            f'echo {ver}> "{dst}\\version.txt"',
-            f'cscript //Nologo "{vbs}" "%USERPROFILE%\\Desktop\\CastScreen.lnk" "{dst}" >nul',
-            f'cscript //Nologo "{vbs}" "%USERPROFILE%\\OneDrive\\Desktop\\CastScreen.lnk" "{dst}" >nul',
-            f'del "{vbs}" >nul 2>&1',
-            f'start "" "{exe}"',
-            f'rmdir /S /Q "{app_dir}" >nul 2>&1',
-            'del "%~f0" >nul 2>&1',
-        ]
-        with open(bat, "w", encoding="utf-8", newline="") as f:
-            f.write("\r\n".join(lines) + "\r\n")
-        subprocess.Popen(["cmd", "/c", bat],
-                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+        tag = self.pending_version
         try:
-            self.icon.stop()
-        except Exception:  # noqa: BLE001
-            pass
-        self.root.destroy()
+            subprocess.Popen([str(Path(app_dir) / "CastScreen.exe"), "--apply-update", ROOT, tag, str(os.getpid())],
+                             cwd=app_dir, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+        except OSError as error:
+            self.update_check_error(str(error))
+            return
+        self.quit_app()
 
     def show_help(self):
         win = tk.Toplevel(self.root)
@@ -5068,10 +5029,15 @@ def acquire_single_instance():
 
 
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == "--apply-update":
+        update_service.run_installer(ROOT, sys.argv[2], sys.argv[3], sys.argv[4])
+        return
     if not acquire_single_instance():
         return
     root = tk.Tk()
     App(root)
+    if len(sys.argv) == 3 and sys.argv[1] == "--cleanup-update":
+        threading.Thread(target=update_service.cleanup_download, args=(sys.argv[2],), daemon=True).start()
     root.mainloop()
 
 
