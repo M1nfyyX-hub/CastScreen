@@ -10,6 +10,8 @@ class EmbeddedAndroidWindow:
         self.host = host
         self.hwnd = None
         self.pid = None
+        self.original = None
+        self.size = None
         self.user32 = ctypes.WinDLL("user32", use_last_error=True)
         u = self.user32
         hwnd = wintypes.HWND
@@ -24,6 +26,10 @@ class EmbeddedAndroidWindow:
         u.GetWindowTextW.restype = ctypes.c_int
         u.IsWindow.argtypes = [hwnd]
         u.IsWindow.restype = wintypes.BOOL
+        u.IsWindowVisible.argtypes = [hwnd]
+        u.IsWindowVisible.restype = wintypes.BOOL
+        u.IsIconic.argtypes = [hwnd]
+        u.IsIconic.restype = wintypes.BOOL
         u.GetWindowLongW.argtypes = [hwnd, ctypes.c_int]
         u.GetWindowLongW.restype = ctypes.c_long
         u.SetWindowLongW.argtypes = [hwnd, ctypes.c_int, ctypes.c_long]
@@ -45,13 +51,13 @@ class EmbeddedAndroidWindow:
         self.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         return pid.value
 
-    def locate(self, pid, title_prefix):
+    def locate(self, pid, title_prefix, visible=True):
         matches = []
         u = self.user32
 
         @self.enum_proc
         def visit(hwnd, _):
-            if self.window_pid(hwnd) == pid:
+            if self.window_pid(hwnd) == pid and (not visible or (u.IsWindowVisible(hwnd) and not u.IsIconic(hwnd))):
                 size = u.GetWindowTextLengthW(hwnd)
                 if size:
                     title = ctypes.create_unicode_buffer(size + 1)
@@ -72,30 +78,63 @@ class EmbeddedAndroidWindow:
             raise RuntimeError("Renderer window belongs to a different process")
         u = self.user32
         parent = self.host.winfo_id()
-        u.ShowWindowAsync(hwnd, 0)
-        # SetParent does not convert top-level window styles automatically.
         style = u.GetWindowLongW(hwnd, -16)
-        child_style = (style & ~0x80000000 & ~0x00C00000 & ~0x00040000) | 0x40000000 | 0x04000000
-        u.SetWindowLongW(hwnd, -16, ctypes.c_long(child_style).value)
         exstyle = u.GetWindowLongW(hwnd, -20)
-        u.SetWindowLongW(hwnd, -20, exstyle & ~0x00040000)
-        u.SetParent(hwnd, parent)
-        if u.GetParent(hwnd) != parent:
-            raise RuntimeError("Windows could not embed the scrcpy display")
+        original_rect = wintypes.RECT()
+        if not u.GetWindowRect(hwnd, ctypes.byref(original_rect)):
+            raise ctypes.WinError(ctypes.get_last_error())
         self.hwnd, self.pid = hwnd, pid
-        self.resize()
+        self.original = (style, exstyle, original_rect)
+        # Do not hide an initialized SDL renderer before changing its parent.
+        # Hiding it asynchronously can race against SDL's first video frame.
+        child_style = (style & ~0x80000000 & ~0x00C00000 & ~0x00040000) | 0x40000000 | 0x04000000
+        try:
+            u.SetWindowLongW(hwnd, -16, ctypes.c_long(child_style).value)
+            u.SetWindowLongW(hwnd, -20, exstyle & ~0x00040000)
+            u.SetParent(hwnd, parent)
+            if u.GetParent(hwnd) != parent:
+                raise RuntimeError("Windows could not embed the scrcpy display")
+            self.size = None
+            self.resize(frame_changed=True)
+        except Exception:
+            self.detach()
+            raise
 
-    def resize(self):
+    def resize(self, frame_changed=False):
         if self.valid():
             width = max(1, self.host.winfo_width())
             height = max(1, self.host.winfo_height())
-            # SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER
-            if not self.user32.SetWindowPos(self.hwnd, None, 0, 0, width, height, 0x0034):
+            if self.size == (width, height) and not frame_changed:
+                return
+            flags = 0x0014 | (0x0020 if frame_changed else 0)
+            if not self.user32.SetWindowPos(self.hwnd, None, 0, 0, width, height, flags):
                 raise ctypes.WinError(ctypes.get_last_error())
+            self.size = width, height
 
     def set_visible(self, visible):
         if self.valid():
             self.user32.ShowWindowAsync(self.hwnd, 5 if visible else 0)
+
+    def detach(self):
+        """Restore the original top-level window without killing the Android stream."""
+        if not self.valid() or self.original is None:
+            self.clear()
+            return False
+        u = self.user32
+        hwnd = self.hwnd
+        style, exstyle, rect = self.original
+        u.SetParent(hwnd, None)
+        u.SetWindowLongW(hwnd, -16, style)
+        u.SetWindowLongW(hwnd, -20, exstyle)
+        if u.GetParent(hwnd):
+            return False
+        x, y = max(0, rect.left), max(0, rect.top)
+        width = max(160, rect.right - rect.left)
+        height = max(160, rect.bottom - rect.top)
+        restored = bool(u.SetWindowPos(hwnd, None, x, y, width, height, 0x0034))
+        u.ShowWindowAsync(hwnd, 5)
+        self.clear()
+        return restored
 
     def rect(self):
         if not self.valid():
@@ -106,6 +145,7 @@ class EmbeddedAndroidWindow:
         return None
 
     def clear(self):
-        self.set_visible(False)
         self.hwnd = None
         self.pid = None
+        self.original = None
+        self.size = None
