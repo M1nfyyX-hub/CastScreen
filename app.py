@@ -112,8 +112,8 @@ T = {
                       "неможливе — це екран телефона, який транслюється системою Windows."),
         "cast_missing_title": "Потрібен приймач",
         "cast_missing_msg": ("На цьому ПК не встановлено компонент «Бездротовий дисплей» (Miracast-приймач).\n\n"
-                             "Встановити його зараз?\n"
-                             "(Відкриється Microsoft Store / Додаткові компоненти Windows)\n\n"
+                             "Відкрити «Додаткові компоненти Windows», щоб встановити його?\n\n"
+                             "Що зробити: Додаткові компоненти → Додати компонент → знайти «Бездротовий дисплей» / Wireless Display → встановити.\n"
                              "Після встановлення перезавантаж ПК і натисни «ПРИЙМАЧ» ще раз."),
         "cast_hint": ("CAST — ПК приймає екран телефона (Miracast), без кабелю й ADB.\n"
                       "Натисни «ПРИЙМАЧ», потім на телефоні: Налаштування → Транслювати "
@@ -228,8 +228,8 @@ T = {
                       "невозможно — это экран телефона, который транслируется системой Windows."),
         "cast_missing_title": "Нужен приёмник",
         "cast_missing_msg": ("На этом ПК не установлен компонент «Беспроводной дисплей» (Miracast-приёмник).\n\n"
-                             "Установить его сейчас?\n"
-                             "(Откроется Microsoft Store / Дополнительные компоненты Windows)\n\n"
+                             "Открыть «Дополнительные компоненты Windows», чтобы установить его?\n\n"
+                             "Что сделать: Дополнительные компоненты → Добавить компонент → найти «Беспроводной дисплей» / Wireless Display → установить.\n"
                              "После установки перезагрузи ПК и нажми «ПРИЁМНИК» ещё раз."),
         "cast_hint": ("CAST — ПК принимает экран телефона (Miracast), без кабеля и ADB.\n"
                       "Нажми «ПРИЁМНИК», затем на телефоне: Настройки → Трансляция "
@@ -344,8 +344,8 @@ T = {
                       "in this mode — it is the phone screen streamed by Windows itself."),
         "cast_missing_title": "Receiver needed",
         "cast_missing_msg": ("The Wireless Display (Miracast receiver) component is not installed on this PC.\n\n"
-                             "Install it now?\n"
-                             "(This opens Microsoft Store / Windows Optional Features)\n\n"
+                             "Open Windows Optional Features to install it?\n\n"
+                             "What to do: Optional features → Add a feature → search for \"Wireless Display\" → install.\n"
                              "After installing, restart the PC and press RECEIVER again."),
         "cast_hint": ("CAST — the PC receives the phone screen (Miracast), no cable, no ADB.\n"
                       "Press \"RECEIVER\", then on the phone: Settings → Cast → this PC's name."),
@@ -851,7 +851,16 @@ class GlassSelect(tk.Label):
         self._trace = None
         if textvariable is not None:
             self._trace = textvariable.trace_add("write", self._on_var)
+            self.bind("<Destroy>", self._on_destroy)
         self._render()
+
+    def _on_destroy(self, _e=None):
+        if self._trace is not None and self._var is not None:
+            try:
+                self._var.trace_remove("write", self._trace)
+            except Exception:  # noqa: BLE001
+                pass
+            self._trace = None
         self.place(x=x, y=y)
         self.bind("<Button-1>", self._on_click)
         self.bind("<Enter>", self._on_enter)
@@ -3179,8 +3188,14 @@ class App:
                                    values=["LOW", "MEDIUM", "HIGH", "MAX"],
                                    textvariable=self.quality_var, radius=11, font_size=10)
         ToolTip(self.q_combo, self.t("q_tip"))
+        for _tr in getattr(self, "_gfx_traces", []):
+            try:
+                _tr[0].trace_remove("write", _tr[1])
+            except Exception:  # noqa: BLE001
+                pass
+        self._gfx_traces = []
         for var in (self.res_var, self.fps_var, self.quality_var):
-            var.trace_add("write", lambda *a: self.update_stats())
+            self._gfx_traces.append((var, var.trace_add("write", lambda *a: self.update_stats())))
 
         start_bg = self.page_crop(page, 20, 342, 1040, 60)
         self.photo("start_n", self.start_pil(False, 1040, 60, bg=start_bg, radius=16))
@@ -3335,24 +3350,25 @@ class App:
         title = self.t("cast_missing_title")
         if messagebox.askyesno(title, msg, parent=self.root):
             opened = False
+            # Windows Settings > Optional features is the most reliable path.
             for target in (
-                "ms-windows-store://pdp/?ProductId=9P6W46XK2RRQ",
                 "ms-settings:optionalfeatures",
                 "ms-settings:project",
             ):
                 try:
                     os.startfile(target)
                     opened = True
-                    self.log_line("[cast] opened install page: " + target)
+                    self.log_line("[cast] opened: " + target)
                     break
                 except Exception:  # noqa: BLE001
                     continue
             if not opened:
                 try:
-                    webbrowser.open("https://apps.microsoft.com/detail/9P6W46XK2RRQ")
-                    self.log_line("[cast] opened Wireless Display page in browser")
-                except Exception as e:  # noqa: BLE001
-                    self.log_line("[cast] " + str(e))
+                    webbrowser.open("ms-settings:optionalfeatures")
+                    opened = True
+                except Exception:  # noqa: BLE001
+                    pass
+            self.log_line("[cast] Install optional feature: Wireless Display / Bezdratovy displej / ??????????? ???????")
         else:
             self.cast_open_settings()
 
