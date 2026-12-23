@@ -24,12 +24,13 @@ import urllib.request
 from tkinter import ttk, messagebox, scrolledtext
 from functools import lru_cache
 from pathlib import Path
+from android_embed import EmbeddedAndroidWindow
 
 import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.8"
+APP_VERSION = "2.9"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
 IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
@@ -62,6 +63,9 @@ T = {
         "ios_status_wait": "СЛУХАЄ — відкрий Центр керування на iPhone",
         "ios_status_conn": "ПІДКЛЮЧЕННЯ",
         "ios_audio": "ЗВУК З IPHONE",
+        "android_screen": "ЕКРАН ANDROID",
+        "android_connecting": "Підключення Android…",
+        "android_embed_error": "Не вдалося вбудувати екран Android.",
         "ios_fps": "МАКСИМАЛЬНИЙ FPS",
         "ios_quality": "ЯКІСТЬ IPHONE",
         "ios_quality_tip": "Запитана роздільна здатність AirPlay. Застосовується при наступному підключенні. 720p зменшує навантаження мережі.",
@@ -183,6 +187,9 @@ T = {
         "ios_status_wait": "СЛУШАЕТ — открой Центр управления на iPhone",
         "ios_status_conn": "ПОДКЛЮЧЕНИЕ",
         "ios_audio": "ЗВУК С IPHONE",
+        "android_screen": "ЭКРАН ANDROID",
+        "android_connecting": "Подключение Android…",
+        "android_embed_error": "Не удалось встроить экран Android.",
         "ios_fps": "МАКСИМАЛЬНЫЙ FPS",
         "ios_quality": "КАЧЕСТВО IPHONE",
         "ios_quality_tip": "Запрошенное разрешение AirPlay. Применяется при следующем подключении. 720p уменьшает нагрузку на сеть.",
@@ -304,6 +311,9 @@ T = {
         "ios_status_wait": "LISTENING — open Control Center on iPhone",
         "ios_status_conn": "CONNECTING",
         "ios_audio": "IPHONE AUDIO",
+        "android_screen": "ANDROID SCREEN",
+        "android_connecting": "Connecting Android…",
+        "android_embed_error": "Could not embed Android screen.",
         "ios_fps": "MAXIMUM FPS",
         "ios_quality": "IPHONE QUALITY",
         "ios_quality_tip": "Requested AirPlay resolution. Applies to the next connection. 720p reduces network load.",
@@ -1951,6 +1961,21 @@ class App:
         root.configure(bg=hx(BG))
         root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
 
+        # The native renderer host lives outside page frames so rebuilding a theme
+        # never destroys a live scrcpy child window.
+        self.android_panel = tk.Frame(root, bd=0, highlightthickness=0, bg=hx(BG))
+        self.android_header = tk.Label(self.android_panel, font=("Segoe UI Semibold", 12),
+                                       fg=hx(INK), bg=hx(BG), anchor="w")
+        self.android_header.place(x=16, y=14, width=506, height=40)
+        self.android_host = tk.Frame(self.android_panel, bg="#090b10", bd=0, highlightthickness=0)
+        self.android_host.place(x=16, y=72, width=506, height=452)
+        self.android_wait_lbl = tk.Label(self.android_host, fg="#ffffff", bg="#090b10",
+                                         font=("Segoe UI", 12))
+        self.android_wait_lbl.place(relx=.5, rely=.5, anchor="center")
+        self.android_embed = EmbeddedAndroidWindow(self.android_host)
+        self.android_deadline = 0.0
+        self.android_topmost = None
+
         self.build_root_background()
         self.build_toolbar()
         self.build_statusbar()
@@ -2837,6 +2862,7 @@ class App:
         if name in self.pages:
             self.pages[name].tkraise()
         self.refresh_sidebar()
+        self.update_android_host()
         if name == "ios" and self.ios_stream_active and self.ios_last_frame is not None:
             self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
@@ -4235,30 +4261,9 @@ class App:
         self.set_status("BLUR ON" if self.blur_on else "BLUR OFF", self.accent)
 
     def find_phone_window(self):
-        """Шукаємо вікно scrcpy за назвою 'CastScreen — ...'."""
-        try:
-            u = ctypes.windll.user32
-            found = []
-
-            EnumProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-            def cb(hwnd, _lparam):
-                n = u.GetWindowTextLengthW(hwnd)
-                if n:
-                    buf = ctypes.create_unicode_buffer(n + 1)
-                    u.GetWindowTextW(hwnd, buf, n + 1)
-                    if buf.value.startswith(f"{APP_NAME} —"):
-                        found.append(hwnd)
-                return True
-
-            u.EnumWindows(EnumProc(cb), 0)
-            if not found:
-                return None
-            r = ctypes.wintypes.RECT()
-            u.GetWindowRect(found[0], ctypes.byref(r))
-            return (r.left, r.top, r.right - r.left, r.bottom - r.top)
-        except Exception:  # noqa: BLE001
+        if self.active_page != "devices" or self.root.state() in ("withdrawn", "iconic"):
             return None
+        return self.android_embed.rect()
 
     def frosted_image(self, w, h):
         key = f"frost_{w}_{h}"
@@ -4283,17 +4288,14 @@ class App:
 
     def apply_blur(self):
         # Блюр працює тільки під час активної трансляції з телефона
-        if not self.blur_on or not self.mirror_running():
+        if not self.blur_on or not self.mirror_running() or self.active_page != "devices" or self.root.state() in ("withdrawn", "iconic"):
             if self.blur_overlay is not None:
                 self.blur_overlay.destroy()
                 self.blur_overlay = None
             return
         rect = self.find_phone_window()
         if rect is None:
-            # Немає вікна телефона — блюруємо головне вікно програми
-            self.root.update_idletasks()
-            rect = (self.root.winfo_rootx(), self.root.winfo_rooty(),
-                    self.root.winfo_width(), self.root.winfo_height())
+            return
         x, y, w, h = rect
         if self.blur_overlay is None:
             self.blur_overlay = tk.Toplevel(self.root)
@@ -4332,9 +4334,10 @@ class App:
             if self.blur_on and self.mirror_running() and getattr(self, "blur_overlay", None) is not None:
                 rect = self.find_phone_window()
                 if rect is None:
-                    self.root.update_idletasks()
-                    rect = (self.root.winfo_rootx(), self.root.winfo_rooty(),
-                            self.root.winfo_width(), self.root.winfo_height())
+                    self.blur_overlay.destroy()
+                    self.blur_overlay = None
+                    self.root.after(150, self.blur_follow_loop)
+                    return
                 x, y, w, h = rect
                 if (w, h) != getattr(self, "_blur_size", None):
                     self._blur_size = (w, h)
@@ -4371,9 +4374,11 @@ class App:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        self.update_android_host()
 
     def hide_to_tray(self):
         self.root.withdraw()
+        self.update_android_host()
         self.set_status("TRAY", self.accent)
 
     def quit_app(self):
@@ -4635,8 +4640,9 @@ class App:
                 "--max-fps=" + self.fps_var.get(),
                 "--video-bit-rate=" + q_map.get(self.quality_var.get(), "8M"),
                 "--window-title=" + f"{APP_NAME} — {serial}"]
-        if self.top_var.get():
-            cmd.append("--always-on-top")
+        # scrcpy keeps its input and playback engine; only its window is hosted in Tk.
+        cmd += ["--window-borderless", "--no-window-aspect-ratio-lock",
+                "--window-x=-32000", "--window-y=-32000", "--window-width=506", "--window-height=452"]
         if self.touch_var.get():
             cmd.append("--show-touches")
         if not self.ctrl_var.get():
@@ -4673,10 +4679,67 @@ class App:
             self.proc = None
             return
         threading.Thread(target=self.read_output, args=(self.proc,), daemon=True).start()
+        self.android_deadline = time.monotonic() + 15
+        self.android_topmost = bool(self.root.attributes("-topmost"))
+        if self.top_var.get():
+            self.root.attributes("-topmost", True)
+        self.nav_go("home", "devices")
         self.sync_start_buttons()
-        self.set_status("MIRRORING", (22, 163, 74))
-        if self.blur_on:
-            self.root.after(600, self.apply_blur)
+        self.set_status("ANDROID CONNECTING...", self.accent)
+        self.root.after(50, lambda proc=self.proc: self.poll_android_window(proc))
+
+    def update_android_host(self):
+        visible = self.mirror_running() and self.active_page == "devices" and self.root.state() not in ("withdrawn", "iconic")
+        if visible:
+            background = self.page_bg_hex("devices", 800, 36)
+            self.android_panel.configure(bg=background)
+            self.android_header.configure(text=self.t("android_screen"), bg=background, fg=hx(INK))
+            self.android_wait_lbl.configure(text=self.t("android_connecting"))
+            self.android_panel.place(x=TAB_X + 536, y=TAB_Y + 4, width=540, height=538)
+            self.android_panel.lift()
+            self.android_panel.update_idletasks()
+            if self.android_embed.valid():
+                self.android_wait_lbl.place_forget()
+                self.android_embed.resize()
+                self.android_embed.set_visible(True)
+                if self.blur_on:
+                    self.apply_blur()
+            else:
+                self.android_wait_lbl.place(relx=.5, rely=.5, anchor="center")
+        else:
+            self.android_embed.set_visible(False)
+            self.android_panel.place_forget()
+            if self.blur_overlay is not None:
+                self.blur_overlay.destroy()
+                self.blur_overlay = None
+
+    def poll_android_window(self, proc):
+        if self.proc is not proc or not self.mirror_running():
+            return
+        hwnd = self.android_embed.locate(proc.pid, f"{APP_NAME} — ")
+        if hwnd is None and time.monotonic() < self.android_deadline:
+            self.root.after(75, lambda: self.poll_android_window(proc))
+            return
+        try:
+            if hwnd is None:
+                raise RuntimeError("scrcpy renderer did not open in time")
+            self.android_embed.attach(hwnd, proc.pid)
+            self.update_android_host()
+            self.set_status("MIRRORING", (22, 163, 74))
+        except (OSError, RuntimeError) as error:
+            self.log_line("[scrcpy] " + str(error))
+            self.stop_mirror()
+            messagebox.showerror(APP_NAME, self.t("android_embed_error"))
+
+    def clear_android_host(self):
+        self.android_embed.clear()
+        self.android_panel.place_forget()
+        if self.android_topmost is not None:
+            self.root.attributes("-topmost", self.android_topmost)
+            self.android_topmost = None
+        if self.blur_overlay is not None:
+            self.blur_overlay.destroy()
+            self.blur_overlay = None
 
     def read_output(self, proc):
         try:
@@ -4701,6 +4764,7 @@ class App:
                 if isinstance(msg, tuple) and msg[0] == "proc_exited":
                     if self.proc is msg[1]:
                         self.proc = None
+                        self.clear_android_host()
                         self.sync_start_buttons()
                         self.set_status("STOPPED", self.accent)
                         self.log_line("■ Session finished.")
@@ -4745,9 +4809,7 @@ class App:
                 except Exception:  # noqa: BLE001
                     pass
         self.proc = None
-        if self.blur_on and self.blur_overlay is not None:
-            self.blur_overlay.destroy()
-            self.blur_overlay = None
+        self.clear_android_host()
         self.sync_start_buttons()
         self.set_status("READY", self.accent)
 
