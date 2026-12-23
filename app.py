@@ -27,7 +27,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.4"
+APP_VERSION = "2.5"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -851,17 +851,7 @@ class GlassSelect(tk.Label):
         self._trace = None
         if textvariable is not None:
             self._trace = textvariable.trace_add("write", self._on_var)
-            self.bind("<Destroy>", self._on_destroy)
-        self._render()
-        self.place(x=x, y=y, width=self._iw, height=self._ih)
-
-    def _on_destroy(self, _e=None):
-        if self._trace is not None and self._var is not None:
-            try:
-                self._var.trace_remove("write", self._trace)
-            except Exception:  # noqa: BLE001
-                pass
-            self._trace = None
+        self.bind("<Destroy>", self._on_destroy)
         self.bind("<Button-1>", self._on_click)
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
@@ -870,6 +860,18 @@ class GlassSelect(tk.Label):
         self.bind("<Down>", lambda e: self._open_popup())
         self.bind("<Return>", lambda e: self._open_popup())
         self.bind("<space>", lambda e: self._open_popup())
+        self._render()
+        self.place(x=x, y=y, width=self._iw, height=self._ih)
+
+    def _on_destroy(self, _e=None):
+        self._close_popup()
+        if self._trace is not None and self._var is not None:
+            try:
+                self._var.trace_remove("write", self._trace)
+            except Exception:  # noqa: BLE001
+                pass
+            self._trace = None
+
 
     # ----- API сумісний з ttk.Combobox -----
     def get(self):
@@ -1788,6 +1790,7 @@ class ToolTip:
         widget.bind("<Leave>", self.hide, add="+")
         widget.bind("<Motion>", self.on_motion, add="+")
         widget.bind("<Button-1>", self.hide, add="+")
+        widget.bind("<Destroy>", self.hide, add="+")
 
     def schedule(self, _e=None):
         if self.tip is None and self.after_id is None:
@@ -2749,6 +2752,14 @@ class App:
     # ---------- Вкладки ----------
     def rebuild(self):
         old = getattr(self, "active_page", "devices")
+        for var, trace in getattr(self, "_gfx_traces", []):
+            var.trace_remove("write", trace)
+        self._gfx_traces = []
+        for attr in ("start_lbl", "start_lbl2", "blur_btn", "res_lbl", "fps_lbl",
+                     "quality_lbl", "ios_status_lbl", "ios_start_lbl", "ios_screen",
+                     "latest_lbl", "update_log"):
+            if hasattr(self, attr):
+                delattr(self, attr)
         if hasattr(self, "content"):
             try:
                 self.content.destroy()
@@ -3220,7 +3231,7 @@ class App:
         start_bg = self.page_crop(page, 20, 342, 1040, 60)
         self.photo("start_n", self.start_pil(False, 1040, 60, bg=start_bg, radius=16))
         self.photo("start_r", self.start_pil(True, 1040, 60, bg=start_bg, radius=16))
-        self.start_lbl = tk.Label(p, image=self.imgs["start_n"], bd=0, highlightthickness=0,
+        self.start_lbl = tk.Label(p, image=self.imgs["start_r" if self.mirror_running() else "start_n"], bd=0, highlightthickness=0,
                                   cursor="hand2", bg=self.page_bg_hex(page, 20 + 520, 342 + 30))
         self.start_lbl.place(x=20, y=342)
         self.start_lbl.bind("<Button-1>", lambda e: self.toggle_mirror())
@@ -3246,7 +3257,6 @@ class App:
     def build_control_page(self):
         p = self.pages["control"]
         page = "control"
-        self.toggles = {}
         specs = [("ctrl", self.ctrl_var, "control", "ctrl_tip", 20),
                  ("top", self.top_var, "ontop", "top_tip", 372),
                  ("touch", self.touch_var, "touch", "touch_tip", 724)]
@@ -3615,7 +3625,8 @@ class App:
     def flip_toggle(self, var, key):
         var.set(not var.get())
         self.photo("tog2_" + key, self.toggle_pil(var.get()))
-        self.toggles[key].configure(image=self.imgs["tog2_" + key])
+        if key in self.toggles:
+            self.toggles[key].configure(image=self.imgs["tog2_" + key])
 
     SEG_MODES = ("usb", "wifi", "cast")
 
@@ -3624,7 +3635,8 @@ class App:
         idx = None
         x = getattr(_e, "x", None)
         if isinstance(x, (int, float)):
-            idx = int(x) // 162          # ширина одного сегмента в зображенні
+            width = _e.widget.winfo_width()
+            idx = int(x * len(self.SEG_MODES) / max(1, width))
         if idx is None or idx < 0:
             cur = self.mode.get()
             idx = ((self.SEG_MODES.index(cur) + 1) % len(self.SEG_MODES)
@@ -3637,7 +3649,11 @@ class App:
     def update_segs(self):
         for i, seg in enumerate(self.segs):
             key = f"seg_all_{i}"
-            self.imgs[key] = ImageTk.PhotoImage(self.segmented_pil(self.mode.get()).convert("RGBA"))
+            width = 508 if seg.master is self.pages["devices"] else 486
+            x, y = (552, 66) if width == 508 else (20, 64)
+            page = "devices" if width == 508 else "connect"
+            bg = self.page_crop(page, x, y, width, 36)
+            self.imgs[key] = ImageTk.PhotoImage(self.segmented_pil(self.mode.get(), bg=bg, width=width).convert("RGBA"))
             seg.configure(image=self.imgs[key])
         for entry in self.ip_entries:
             entry.configure(state="normal" if self.mode.get() == "wifi" else "disabled")
@@ -3900,7 +3916,10 @@ class App:
         """Головний потік: черга подій + малювання кадрів iPhone (~25 fps)."""
         try:
             while True:
-                ev, info = self.ios_event_queue.get_nowait()
+                try:
+                    ev, info = self.ios_event_queue.get_nowait()
+                except queue.Empty:
+                    break
                 self._ios_handle_event(ev, info)
             frame = None
             with self.ios_frame_lock:
@@ -4308,6 +4327,9 @@ class App:
         return cmd
 
     def start_mirror(self):
+        if self.mode.get() == "cast":
+            self.cast_start_receiver()
+            return
         if not self.check_binaries():
             messagebox.showerror(APP_NAME, "scrcpy/adb missing")
             return
@@ -4351,14 +4373,14 @@ class App:
         except Exception:  # noqa: BLE001
             pass
         finally:
-            self.log_queue.put("__PROC_EXITED__")
+            self.log_queue.put(("proc_exited", proc))
 
     def pump_log(self):
         try:
             while True:
                 msg = self.log_queue.get_nowait()
-                if msg == "__PROC_EXITED__":
-                    if self.proc is not None:
+                if isinstance(msg, tuple) and msg[0] == "proc_exited":
+                    if self.proc is msg[1]:
                         self.proc = None
                         self.sync_start_buttons()
                         self.set_status("STOPPED", self.accent)
@@ -4379,8 +4401,8 @@ class App:
     def show_inject_help(self):
         ans = messagebox.askyesno(APP_NAME, self.t("help_text"))
         if ans:
-            self.ctrl_var.set(False)
-            self.flip_toggle(self.ctrl_var, "ctrl")
+            if self.ctrl_var.get():
+                self.flip_toggle(self.ctrl_var, "ctrl")
             self.stop_mirror()
             self.root.after(400, self.start_mirror)
 
@@ -4420,6 +4442,7 @@ class App:
     def check_updates(self):
         if self.update_busy:
             return
+        self.nav_go("update", "update")
         cfg = self.load_update_config()
         owner, repo = cfg.get("owner", ""), cfg.get("repo", "CastScreen")
         if not owner:
@@ -4436,7 +4459,7 @@ class App:
             with urllib.request.urlopen(req, timeout=15) as r:
                 data = json.load(r)
             tag = data.get("tag_name", "")
-            self.root.after(0, lambda: self.latest_lbl.configure(text=f"{self.t('latest')}: {tag}"))
+            self.root.after(0, lambda: self.show_latest_release(tag))
             if ver_tuple(tag) <= ver_tuple(APP_VERSION):
                 self.root.after(0, lambda: messagebox.showinfo(APP_NAME, self.t("up_to_date", v=APP_VERSION)))
             else:
@@ -4447,11 +4470,15 @@ class App:
                         self.start_update_download(data)
                 self.root.after(0, ask)
         except urllib.error.HTTPError as e:
-            self.root.after(0, lambda: messagebox.showerror(APP_NAME, f"GitHub {e.code}"))
+            self.root.after(0, lambda code=e.code: messagebox.showerror(APP_NAME, f"GitHub {code}"))
         except Exception as e:  # noqa: BLE001
-            self.root.after(0, lambda: messagebox.showerror(APP_NAME, str(e)))
+            self.root.after(0, lambda error=str(e): messagebox.showerror(APP_NAME, error))
         finally:
             self.root.after(0, lambda: setattr(self, "update_busy", False))
+
+    def show_latest_release(self, tag):
+        self._ensure_page("update")
+        self.latest_lbl.configure(text=f"{self.t('latest')}: {tag}")
 
     def start_update_download(self, release):
         asset = next((a for a in release.get("assets", []) if a["name"].lower().endswith(".zip")), None)
@@ -4460,6 +4487,7 @@ class App:
             return
         self.update_busy = True
         self.set_status("DOWNLOADING...", self.accent)
+        self._ensure_page("update")
         self.update_log_line("⬇ " + asset["name"])
         threading.Thread(target=self.download_worker, args=(asset["browser_download_url"],), daemon=True).start()
 
@@ -4496,7 +4524,7 @@ class App:
             'lnk.TargetPath = WScript.Arguments(1) & "\\CastScreen.exe"',
             'lnk.WorkingDirectory = WScript.Arguments(1)',
             'lnk.IconLocation = WScript.Arguments(1) & "\\castscreen.ico,0"',
-            'lnk.Description = "CastScreen 2.4 - Android / iOS Mirror"',
+            f'lnk.Description = "CastScreen {APP_VERSION} - Android / iOS Mirror"',
             'lnk.Save',
         ]) + "\r\n"
         with open(vbs, "w", encoding="ascii", newline="") as f:
