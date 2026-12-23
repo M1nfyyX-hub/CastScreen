@@ -2,11 +2,16 @@
   <img src="icon.png" alt="CastScreen" width="160">
 </p>
 
-# CastScreen 2.4
+# CastScreen 2.5
 
 Одне вікно Windows для **дзеркаління екрана Android та iPhone** — без водяного знака
 (на відміну від безкоштовного DouWan). Android — повне керування з ПК, iOS — показ
 екрана через AirPlay.
+
+## Що нового у 2.5
+
+- Відновлено роботу випадаючих списків, перемикачів та кнопок після зміни мови й теми.
+- Виправлено режими USB / Wi-Fi / CAST, кнопки запуску та зупинки трансляції, перевірку оновлень і відображення AirPlay.
 
 ## Що нового у 2.4
 
@@ -63,7 +68,7 @@
 
 ## Встановлення
 
-1. Завантаж `CastScreen-v2.4.zip` з [Releases](../../releases).
+1. Завантаж `CastScreen-v2.5.zip` з [Releases](../../releases).
 2. Розпакуй у будь-яку папку і запусти `CastScreen.exe` (потрібна вся папка: `vendor/`
    містить scrcpy та adb).
 3. Android: увімкни «Режим розробника» + «Отладку по USB», підключи кабель і підтверди дозвіл.
@@ -78,6 +83,7 @@
 pip install pyinstaller pystray pillow zeroconf cryptography av numpy sounddevice
 python make_icon.py
 python -m PyInstaller --noconfirm --onedir --windowed --name CastScreen --clean ^
+  --paths vendor\iphone_mirror_src ^
   --hidden-import=pystray --hidden-import=PIL --hidden-import=PIL.Image ^
   --hidden-import=iphone_mirror --hidden-import=iphone_mirror.airplay ^
   --hidden-import=zeroconf --hidden-import=av --hidden-import=cryptography ^

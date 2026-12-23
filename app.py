@@ -872,7 +872,6 @@ class GlassSelect(tk.Label):
                 pass
             self._trace = None
 
-
     # ----- API сумісний з ttk.Combobox -----
     def get(self):
         if self._var is not None:
@@ -3394,6 +3393,7 @@ class App:
                     continue
             if not opened:
                 try:
+                    import webbrowser
                     webbrowser.open("ms-settings:optionalfeatures")
                     opened = True
                 except Exception:  # noqa: BLE001
@@ -4465,6 +4465,7 @@ class App:
             else:
                 self.pending_version = tag
                 def ask():
+                    self.update_busy = False
                     ans = messagebox.askyesno(APP_NAME, self.t("new_version", v=tag, c=APP_VERSION))
                     if ans:
                         self.start_update_download(data)
@@ -4474,7 +4475,11 @@ class App:
         except Exception as e:  # noqa: BLE001
             self.root.after(0, lambda error=str(e): messagebox.showerror(APP_NAME, error))
         finally:
-            self.root.after(0, lambda: setattr(self, "update_busy", False))
+            self.root.after(0, self.finish_update_check)
+
+    def finish_update_check(self):
+        if self._status_text != "DOWNLOADING...":
+            self.update_busy = False
 
     def show_latest_release(self, tag):
         self._ensure_page("update")
