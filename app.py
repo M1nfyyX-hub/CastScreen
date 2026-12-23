@@ -1204,7 +1204,7 @@ class GlassTree(tk.Label):
         self._row_h = 32
         self._row_gap = 2
         self._render()
-        self.place(x=x, y=y)
+        self.place(x=x, y=y, width=self._iw, height=self._ih)
         self.bind("<Button-1>", self._on_click)
         self.bind("<Motion>", self._on_motion)
         self.bind("<Leave>", self._on_leave)
