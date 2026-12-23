@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-CastScreen 2.1 — Android + iOS дзеркалінг без водяного знака.
+CastScreen 2.2 — Android + iOS дзеркалінг без водяного знака.
 Окрема сторінка на кожен пункт меню, дизайн «скло» / «матовий»,
 перемикач ANDROID | IOS, AirPlay-ресівер для iPhone (без введення IP),
 Wi-Fi підключення Android без введення IP (adb mdns).
@@ -27,7 +27,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.1"
+APP_VERSION = "2.2"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -1470,18 +1470,27 @@ class App:
     # ---------- Транслювати (Miracast) ----------
     def cast_open_settings(self):
         """Відкриваємо параметри Windows «Проєктування на цей ПК»."""
-        try:
-            os.startfile("ms-settings:connect")
+        opened = False
+        last_err = None
+        for uri in ("ms-settings:project", "ms-settings:connect"):
+            try:
+                os.startfile(uri)
+                opened = True
+                break
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+        if opened:
             self.log_line("[cast] opened: Settings → System → Projecting to this PC")
             self.set_status("CAST: SETTINGS", self.accent)
-        except Exception as e:  # noqa: BLE001
-            self.log_line("[cast] " + str(e))
+        elif last_err is not None:
+            self.log_line("[cast] " + str(last_err))
 
     CAST_AUMID = "Microsoft.PPIProjection_cw5n1h2txyewy!App"
 
     def cast_start_receiver(self):
         """Запускаємо вбудований приймач бездротового дисплея (Miracast).
-        Explorer НЕ використовуємо: якщо застосунку нема — відкриваємо параметри."""
+        Якщо пакет Microsoft.PPIProjection не встановлено — відкриваємо
+        параметри Windows «Проєктування на цей ПК»."""
         aumid = self.cast_receiver_aumid()
         if aumid:
             try:
@@ -1499,23 +1508,38 @@ class App:
         self.cast_open_settings()
 
     def cast_receiver_aumid(self):
-        """Пакет приймача Miracast (Microsoft.PPIProjection) встановлено? Кешуємо."""
-        if getattr(self, "_cast_aumid_cache", None) is not None:
-            return self._cast_aumid_cache
-        if getattr(self, "_cast_aumid_checked", False):
+        """Пакет приймача Miracast (Microsoft.PPIProjection) встановлено?
+        Повертає AUMID (PackageFamilyName!AppId) або None. Знайдений AUMID
+        кешуємо назавжди, відсутність — на 30 с (щоб не гальмувати повторні кліки)."""
+        cached = getattr(self, "_cast_aumid_cache", None)
+        if cached:
+            return cached
+        if time.time() - getattr(self, "_cast_aumid_checked_at", 0.0) < 30:
             return None
         aumid = None
         try:
-            cmd = "$p = Get-AppxPackage -Name Microsoft.PPIProjection; if ($p) { 'OK' }"
+            cmd = (
+                "$ErrorActionPreference='SilentlyContinue';"
+                "$p = @(Get-AppxPackage -Name Microsoft.PPIProjection)[0];"
+                "if ($p) {"
+                "$id = ((Get-AppxPackageManifest $p).Package.Applications.Application.Id | "
+                "Select-Object -First 1);"
+                "if (-not $id) { $id = 'App' };"
+                "'AUMID=' + $p.PackageFamilyName + '!' + $id"
+                "}"
+            )
             r = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
-            if "OK" in (r.stdout or ""):
-                aumid = self.CAST_AUMID
+                timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+            for line in (r.stdout or "").splitlines():
+                line = line.strip()
+                if line.startswith("AUMID="):
+                    aumid = line[6:].strip() or None
+                    break
         except Exception:  # noqa: BLE001
             aumid = None
-        self._cast_aumid_checked = True
+        self._cast_aumid_checked_at = time.time()
         self._cast_aumid_cache = aumid
         return aumid
 
@@ -2424,31 +2448,49 @@ class App:
     def update_ready(self, app_dir):
         self.update_busy = False
         ans = messagebox.askyesno(APP_NAME, self.t("update_ready_q"))
+        if not ans:
+            self.set_status("UPDATE DOWNLOADED", self.accent)
+            return
         bat = os.path.join(tempfile.gettempdir(), "castscreen_update.bat")
+        vbs = os.path.join(tempfile.gettempdir(), "castscreen_shortcut.vbs")
         dst = ROOT
-        internal = os.path.join(dst, "_internal")
         ver = getattr(self, "pending_version", APP_VERSION)
+
+        # VBScript: створює ярлики CastScreen.lnk на робочих столах після оновлення
+        vbs_content = "\r\n".join([
+            'Set ws = CreateObject("WScript.Shell")',
+            'Set lnk = ws.CreateShortcut(WScript.Arguments(0))',
+            'lnk.TargetPath = WScript.Arguments(1) & "\\CastScreen.exe"',
+            'lnk.WorkingDirectory = WScript.Arguments(1)',
+            'lnk.IconLocation = WScript.Arguments(1) & "\\castscreen.ico,0"',
+            'lnk.Description = "CastScreen 2.2 - Android / iOS Mirror"',
+            'lnk.Save',
+        ]) + "\r\n"
+        with open(vbs, "w", encoding="ascii", newline="") as f:
+            f.write(vbs_content)
+
+        exe = os.path.join(dst, "CastScreen.exe")
         lines = [
             "@echo off", "chcp 65001 >nul", "ping -n 5 127.0.0.1 >nul",
-            f'if exist "{dst}" rmdir /S /Q "{dst}"',
-            f'md "{dst}"',
+            f'if not exist "{dst}" md "{dst}"',
             f'xcopy /E /Y /I /Q "{app_dir}\\*" "{dst}\\" >nul',
             f'echo {ver}> "{dst}\\version.txt"',
-            f'start "" "{os.path.join(dst, "CastScreen.exe")}"',
-            f'rmdir /S /Q "{app_dir}"', 'del "%~f0"',
+            f'cscript //Nologo "{vbs}" "%USERPROFILE%\\Desktop\\CastScreen.lnk" "{dst}" >nul',
+            f'cscript //Nologo "{vbs}" "%USERPROFILE%\\OneDrive\\Desktop\\CastScreen.lnk" "{dst}" >nul',
+            f'del "{vbs}" >nul 2>&1',
+            f'start "" "{exe}"',
+            f'rmdir /S /Q "{app_dir}" >nul 2>&1',
+            'del "%~f0" >nul 2>&1',
         ]
-        with open(bat, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines))
-        if ans:
-            subprocess.Popen(["cmd", "/c", bat],
-                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
-            try:
-                self.icon.stop()
-            except Exception:  # noqa: BLE001
-                pass
-            self.root.destroy()
-        else:
-            self.set_status("UPDATE DOWNLOADED", self.accent)
+        with open(bat, "w", encoding="utf-8", newline="") as f:
+            f.write("\r\n".join(lines) + "\r\n")
+        subprocess.Popen(["cmd", "/c", bat],
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+        try:
+            self.icon.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self.root.destroy()
 
     def show_help(self):
         win = tk.Toplevel(self.root)
@@ -2471,7 +2513,8 @@ _SINGLE_MUTEX = None
 
 
 def acquire_single_instance():
-    """Тільки одне вікно: якщо CastScreen вже запущений — активуємо його і виходимо."""
+    """Тільки одне вікно: якщо CastScreen вже запущений — показуємо його
+    (навіть якщо воно приховане в трей) і виходимо."""
     global _SINGLE_MUTEX
     try:
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -2486,26 +2529,75 @@ def acquire_single_instance():
     # Друга копія — виводимо на передній план уже відкрите вікно
     try:
         u = ctypes.windll.user32
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        u.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
+        u.GetWindowTextLengthW.restype = ctypes.c_int
+        u.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        u.GetWindowTextW.restype = ctypes.c_int
+        u.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        u.IsWindowVisible.restype = ctypes.c_bool
+        u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.wintypes.RECT)]
+        u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p,
+                                               ctypes.POINTER(ctypes.wintypes.DWORD)]
+        u.GetWindowThreadProcessId.restype = ctypes.wintypes.DWORD
+        u.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        u.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        u.BringWindowToTop.argtypes = [ctypes.c_void_p]
+        u.SwitchToThisWindow.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        u.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.wintypes.DWORD,
+                                  ctypes.c_void_p]
+        k32.OpenProcess.argtypes = [ctypes.wintypes.DWORD, ctypes.c_bool, ctypes.wintypes.DWORD]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.wintypes.DWORD,
+                                                   ctypes.c_wchar_p,
+                                                   ctypes.POINTER(ctypes.wintypes.DWORD)]
+        k32.QueryFullProcessImageNameW.restype = ctypes.c_bool
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+
+        def same_exe(pid):
+            if not pid or pid == os.getpid():
+                return False
+            hp = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not hp:
+                return False
+            try:
+                buf = ctypes.create_unicode_buffer(1024)
+                size = ctypes.wintypes.DWORD(1024)
+                if not k32.QueryFullProcessImageNameW(hp, 0, buf, ctypes.byref(size)):
+                    return False
+                return os.path.normcase(buf.value) == os.path.normcase(sys.executable)
+            finally:
+                k32.CloseHandle(hp)
+
         found = []
         EnumProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
         def cb(hwnd, _lparam):
-            if not u.IsWindowVisible(hwnd):
-                return True
             n = u.GetWindowTextLengthW(hwnd)
             if n:
                 buf = ctypes.create_unicode_buffer(n + 1)
                 u.GetWindowTextW(hwnd, buf, n + 1)
-                title = buf.value
-                if title.startswith("CastScreen") and "—" not in title:
-                    found.append(hwnd)
+                if buf.value.startswith("CastScreen"):
+                    pid = ctypes.wintypes.DWORD()
+                    u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    rect = ctypes.wintypes.RECT()
+                    u.GetWindowRect(hwnd, ctypes.byref(rect))
+                    big = rect.right - rect.left > 200 and rect.bottom - rect.top > 200
+                    if big and same_exe(pid.value):
+                        found.append((bool(u.IsWindowVisible(hwnd)), hwnd))
             return True
 
         u.EnumWindows(EnumProc(cb), 0)
+        found.sort(key=lambda item: not item[0])  # спершу видимі, потім приховані в треї
         if found:
-            h = found[0]
-            u.ShowWindow(h, 9)               # SW_RESTORE
+            h = found[0][1]
+            # Alt знімає блокування Windows на вивід чужого вікна на передній план
+            u.keybd_event(0x12, 0, 0, 0)
+            u.ShowWindow(h, 9)               # SW_RESTORE — показує навіть приховане в трей
             u.SetForegroundWindow(h)
+            u.BringWindowToTop(h)
+            u.keybd_event(0x12, 0, 2, 0)
+            u.SwitchToThisWindow(h, True)
     except Exception:  # noqa: BLE001
         pass
     return False
