@@ -949,13 +949,14 @@ class GlassSelect(tk.Label):
         img = self._bg.copy()
         active = self._open or self._focus
         if app.design == "glass":
-            _soft_shadow(img, (2, 2, w - 3, h - 2), r, blur=3, color=(30, 50, 95, 34), dy=1)
-            outline = rgba(accent, 220) if active else (150, 168, 198, 210)
-            hair = rgba(accent, 120) if active else (120, 140, 178, 110)
-            app.glass_fill(img, (1, 1, w - 2, h - 2), r - 1, tint=0.42, blur=6,
-                           outline=outline, outer_hairline=hair, base=self._bg)
+            _soft_shadow(img, (2, 2, w - 3, h - 2), r, blur=3, color=(30, 50, 95, 40), dy=1)
+            fill = mix(accent, (255, 255, 255), 0.92) if not active else mix(accent, (255, 255, 255), 0.86)
+            outline = rgba(accent, 220) if active else (140, 160, 196, 230)
+            _panel_solid(img, (1, 1, w - 2, h - 2), r - 1, fill, outline=outline)
+            hl = rr_layer(w - 2, h - 2, r - 1, outline=(255, 255, 255, 220), width=1)
+            img.alpha_composite(hl, (2, 2))
             if self._hover and not active:
-                wash = rr_layer(w - 2, h - 2, r - 1, fill=rgba(accent, 26))
+                wash = rr_layer(w - 2, h - 2, r - 1, fill=rgba(accent, 24))
                 img.paste(wash, (1, 1), wash)
         else:
             border = accent if active else BORDER
@@ -1711,11 +1712,12 @@ class GlassEntry(tk.Frame):
         active = self._focus and self._state != "disabled"
         if app.design == "glass":
             _soft_shadow(img, (2, 2, w - 3, h - 2), r - 1, blur=3,
-                         color=(30, 50, 95, 30), dy=1)
-            outline = rgba(accent, 225) if active else (150, 168, 198, 210)
-            hair = rgba(accent, 140) if active else (120, 140, 178, 110)
-            app.glass_fill(img, (1, 1, w - 2, h - 2), r - 1, tint=0.52, blur=10,
-                           outline=outline, outer_hairline=hair, base=base)
+                         color=(30, 50, 95, 34), dy=1)
+            fill = mix(accent, (255, 255, 255), 0.92) if not active else mix(accent, (255, 255, 255), 0.86)
+            outline = rgba(accent, 225) if active else (140, 160, 196, 230)
+            _panel_solid(img, (1, 1, w - 2, h - 2), r - 1, fill, outline=outline)
+            hl = rr_layer(w - 2, h - 2, r - 1, outline=(255, 255, 255, 220), width=1)
+            img.alpha_composite(hl, (2, 2))
             if self._hover and not active and self._state != "disabled":
                 _tint_round(img, (2, 2, w - 3, h - 3), r - 1, rgba(accent, 20))
         else:
