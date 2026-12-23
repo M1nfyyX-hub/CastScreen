@@ -2051,13 +2051,62 @@ class App:
         self.viewport.configure(scrollregion=(0, 0, sw, sh))
         self.resize_pages()
 
+    def extend_background(self, image, width, height):
+        if image.size == (width, height):
+            return image.copy()
+        iw, ih = image.size
+        extended = Image.new("RGB", (width, height), image.getpixel((iw - 1, ih - 1))[:3])
+        extended.paste(image, (0, 0))
+        if width > iw:
+            extended.paste(image.crop((iw - 1, 0, iw, ih)).resize((width - iw, ih)), (iw, 0))
+        if height > ih:
+            extended.paste(image.crop((0, ih - 1, iw, ih)).resize((iw, height - ih)), (0, ih))
+        return extended
+
+    def refresh_root_background(self):
+        backdrop = self.extend_background(self.root_bg_pil, self.surface_width, self.surface_height)
+        extra = self.surface_width - W
+        if extra and hasattr(self, "_badge_box"):
+            x0, y0, x1, y1 = self._badge_box
+            badges = self.root_bg_pil.crop(self._badge_box)
+            backdrop.paste(self._badge_backdrop, (x0, y0))
+            backdrop.paste(badges, (x0 + extra, y0))
+        self.root_display_bg = backdrop
+        self.imgs["root"] = ImageTk.PhotoImage(backdrop)
+        self.root_bg_lbl.configure(image=self.imgs["root"])
+        if hasattr(self, "plat_lbl"):
+            x = 1144 + extra
+            self._plat_bg_crop = backdrop.crop((x, 78, x + 196, 112)).convert("RGBA")
+            self.photo("plat", self.platform_pil(self.platform, self._plat_bg_crop))
+            self.plat_lbl.configure(image=self.imgs["plat"])
+            self.plat_lbl.place_configure(x=x)
+
+    def refresh_page_background(self, name):
+        label = self._page_bg_labels[name]
+        pil = self._page_pil[name]
+        width = TAB_W + self.surface_width - W
+        height = TAB_H + self.surface_height - H
+        if (width, height) == (TAB_W, TAB_H):
+            display = pil
+        else:
+            display = self.root_display_bg.crop((TAB_X, TAB_Y, TAB_X + width, TAB_Y + height))
+            display.paste(pil, (0, 0))
+        key = "pagebg_" + name
+        self.imgs[key] = ImageTk.PhotoImage(display)
+        label.configure(image=self.imgs[key])
+        label.place_configure(width=width, height=height)
+
     def resize_pages(self):
+        self.refresh_root_background()
         width = TAB_W + self.surface_width - W
         height = TAB_H + self.surface_height - H
         self.content.place_configure(width=width, height=height)
         for page in self.pages.values():
             page.place_configure(width=width, height=height)
-        self.statusbar_lbl.place_configure(y=self.surface_height - 28)
+        for name in self._page_bg_labels:
+            self.refresh_page_background(name)
+        self.statusbar_lbl.place_configure(y=self.surface_height - 28, width=self.surface_width-40)
+        self._render_statusbar()
         if hasattr(self, "ios_screen"):
             pw, ph = self.preview_size()
             self.ios_screen.place_configure(width=pw, height=ph)
@@ -2286,6 +2335,8 @@ class App:
         widths = [int(d.textlength(text, font=fw)) + 37 for text, _c in badge_specs]
         gap = 10
         bx = 1332 - (sum(widths) + gap * (len(widths) - 1))
+        self._badge_box = (bx-2, 18, 1336, 52)
+        self._badge_backdrop = img.crop(self._badge_box).convert("RGB")
         for (text, col), bw in zip(badge_specs, widths):
             box = (bx, 22, bx + bw - 1, 47)
             if self.design == "glass":
@@ -2316,6 +2367,7 @@ class App:
                                         highlightthickness=0, bg=hx(BG))
             self.root_bg_lbl.place(x=0, y=0)
             self.root_bg_lbl.lower()
+            self.refresh_root_background()
 
     def build_toolbar(self):
         if hasattr(self, "toolbar"):
@@ -2341,11 +2393,12 @@ class App:
             self.toolbar[key] = btn
             self.tips[key] = btn
         # Перемикач ANDROID | IOS (правий верхній кут)
-        self._plat_bg_crop = self.root_bg_pil.crop((1144, 78, 1340, 112)).convert("RGBA")
+        platform_x = 1144 + self.surface_width - W
+        self._plat_bg_crop = self.root_display_bg.crop((platform_x, 78, platform_x+196, 112)).convert("RGBA")
         self.photo("plat", self.platform_pil(self.platform, self._plat_bg_crop))
         self.plat_lbl = tk.Label(self.surface, image=self.imgs["plat"], bd=0,
                                  highlightthickness=0, cursor="hand2", bg=hx(BG))
-        self.plat_lbl.place(x=1144, y=78)
+        self.plat_lbl.place(x=platform_x, y=78)
         self.plat_lbl.bind("<Button-1>", self.on_platform_click)
         ToolTip(self.plat_lbl, self.t("plat_tip"))
         self.toolbar["plat"] = self.plat_lbl
@@ -2405,7 +2458,7 @@ class App:
             self._bin_text = ""
             self._bin_color = MUTED
         self.statusbar_lbl = tk.Label(self.surface, bd=0, highlightthickness=0, bg=hx(BG))
-        self.statusbar_lbl.place(x=20, y=self.surface_height-28, width=1320, height=24)
+        self.statusbar_lbl.place(x=20, y=self.surface_height-28, width=self.surface_width-40, height=24)
         self._render_statusbar()
 
     def _render_statusbar(self):
@@ -2417,10 +2470,11 @@ class App:
                 return
         except Exception:  # noqa: BLE001
             return
-        w, h = 1320, 24
-        base = getattr(self, "root_bg_pil", None)
+        w, h = self.surface_width-40, 24
+        base = getattr(self, "root_display_bg", None)
         if base is not None:
-            img = base.crop((20, 692, 1340, 716)).convert("RGBA")
+            y = self.surface_height - 28
+            img = base.crop((20, y, 20+w, y+h)).convert("RGBA")
         else:
             img = Image.new("RGBA", (w, h), rgba(BG))
         if self.design == "glass":
@@ -3312,6 +3366,7 @@ class App:
         lbl.place(x=0, y=0, width=TAB_W, height=TAB_H)
         lbl.lower()
         labels[name] = lbl
+        self.refresh_page_background(name)
 
     def draw_page_bg(self, name, master):
         if name in ("devices", "connect"):
@@ -4576,13 +4631,14 @@ class App:
             self.set_status("ADB ERROR", DANGER)
             return
         devices = []
-        for line in out.splitlines()[1:]:
+        for line in out.splitlines():
             line = line.strip()
-            if not line or line.lower().startswith("daemon") or line.lower().startswith("*"):
+            if not line or line.lower().startswith(("daemon", "*", "list of devices attached")):
                 continue
             parts = line.split()
-            serial = parts[0]
-            state = parts[1] if len(parts) > 1 else "?"
+            if len(parts) < 2:
+                continue
+            serial, state = parts[:2]
             model = ""
             for p in parts[2:]:
                 if p.startswith("model:"):
