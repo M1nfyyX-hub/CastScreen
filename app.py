@@ -861,7 +861,6 @@ class GlassSelect(tk.Label):
             except Exception:  # noqa: BLE001
                 pass
             self._trace = None
-        self.place(x=x, y=y)
         self.bind("<Button-1>", self._on_click)
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
@@ -3467,19 +3466,6 @@ class App:
         self.design_combo.bind("<<ComboboxSelected>>", self.on_design)
         ToolTip(self.design_combo, self.t("design_tip"))
 
-        self.photo("tog_theme_blur", self.toggle_pil(self.blur_on))
-        x, y = 44, 310
-        blur_toggle = tk.Label(p, image=self.imgs["tog_theme_blur"], bd=0, highlightthickness=0,
-                               cursor="hand2", bg=self.page_bg_hex(page, x + 28, y + 16))
-        blur_toggle.place(x=x, y=y)
-        blur_toggle.bind("<Button-1>", lambda e: self.toggle_blur())
-        ToolTip(blur_toggle, self.t("blur_tip"))
-        self.blur_toggles.append((blur_toggle, "blur_theme"))
-        bl = tk.Label(p, text=self.t("blur_on") if self.blur_on else self.t("blur_off"),
-                      fg=hx(INK), bg=self.page_bg_hex(page, 150, y + 16),
-                      font=("Segoe UI Semibold", 10), anchor="w")
-        bl.place(x=114, y=y + 3, width=380, height=26)
-        self.blur_labels.append(bl)
 
         # Клікабельні кольорові кружечки тем у правій панелі
         self.photo("theme_swatches", self.page_crop(page, 570, 306, 440, 96))
