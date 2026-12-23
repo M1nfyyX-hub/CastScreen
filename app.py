@@ -29,8 +29,9 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.7"
+APP_VERSION = "2.8"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
+IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -62,6 +63,8 @@ T = {
         "ios_status_conn": "ПІДКЛЮЧЕННЯ",
         "ios_audio": "ЗВУК З IPHONE",
         "ios_fps": "МАКСИМАЛЬНИЙ FPS",
+        "ios_quality": "ЯКІСТЬ IPHONE",
+        "ios_quality_tip": "Запитана роздільна здатність AirPlay. Застосовується при наступному підключенні. 720p зменшує навантаження мережі.",
         "ios_fps_tip": "Запитана частота AirPlay. Застосовується при наступному підключенні; фактична залежить від iPhone.",
         "ios_fps_actual": "Кадрів/с: {received} декодовано · {drawn} показано",
         "ios_audio_tip": "Передавати звук iPhone на ПК (застосується при наступному підключенні)",
@@ -181,6 +184,8 @@ T = {
         "ios_status_conn": "ПОДКЛЮЧЕНИЕ",
         "ios_audio": "ЗВУК С IPHONE",
         "ios_fps": "МАКСИМАЛЬНЫЙ FPS",
+        "ios_quality": "КАЧЕСТВО IPHONE",
+        "ios_quality_tip": "Запрошенное разрешение AirPlay. Применяется при следующем подключении. 720p уменьшает нагрузку на сеть.",
         "ios_fps_tip": "Запрошенная частота AirPlay. Применяется при следующем подключении; фактическая зависит от iPhone.",
         "ios_fps_actual": "Кадров/с: {received} декодировано · {drawn} показано",
         "ios_audio_tip": "Передавать звук iPhone на ПК (применится при следующем подключении)",
@@ -300,6 +305,8 @@ T = {
         "ios_status_conn": "CONNECTING",
         "ios_audio": "IPHONE AUDIO",
         "ios_fps": "MAXIMUM FPS",
+        "ios_quality": "IPHONE QUALITY",
+        "ios_quality_tip": "Requested AirPlay resolution. Applies to the next connection. 720p reduces network load.",
         "ios_fps_tip": "Requested AirPlay frame rate. Applies to the next connection; actual rate depends on the iPhone.",
         "ios_fps_actual": "FPS: {received} decoded · {drawn} displayed",
         "ios_audio_tip": "Forward iPhone audio to PC (applies on next connection)",
@@ -439,7 +446,7 @@ APPEARANCE_CONFIG = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "CastS
 
 
 def load_appearance():
-    defaults = {"lang": "uk", "theme": "blue", "design": "glass", "ios_fps": 120}
+    defaults = {"lang": "uk", "theme": "blue", "design": "glass", "ios_fps": 120, "ios_quality": "1080p"}
     try:
         saved = json.loads(APPEARANCE_CONFIG.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -453,15 +460,18 @@ def load_appearance():
     fps = saved.get("ios_fps")
     if isinstance(fps, int) and fps in IOS_FPS_OPTIONS:
         defaults["ios_fps"] = fps
+    quality = saved.get("ios_quality")
+    if isinstance(quality, str) and quality in IOS_QUALITY_OPTIONS:
+        defaults["ios_quality"] = quality
     return defaults
 
 
-def save_appearance(lang, theme, design, ios_fps=120):
+def save_appearance(lang, theme, design, ios_fps=120, ios_quality="1080p"):
     try:
         APPEARANCE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
         temporary = APPEARANCE_CONFIG.with_suffix(".tmp")
         temporary.write_text(json.dumps({"lang": lang, "theme": theme, "design": design,
-                                         "ios_fps": ios_fps}), encoding="utf-8")
+                                         "ios_fps": ios_fps, "ios_quality": ios_quality}), encoding="utf-8")
         temporary.replace(APPEARANCE_CONFIG)
     except OSError:
         return False
@@ -1921,6 +1931,7 @@ class App:
         self.ios_drawn_frames = 0
         self.ios_fps_since = time.perf_counter()
         self.ios_fps_var = tk.StringVar(value=str(appearance["ios_fps"]))
+        self.ios_quality_var = tk.StringVar(value=appearance["ios_quality"])
         self.ios_connection_fps = appearance["ios_fps"]
 
         self.mode = tk.StringVar(value="usb")
@@ -3159,10 +3170,10 @@ class App:
             self._inset_panel(img, (20, 70, 506, 128), 14, 66)
             self._inset_panel(img, (20, 198, 506, 244), 14, 44)
             if glass:
-                _tint_round(img, (24, 318, 502, 318), 0, (110, 132, 170, 42))
+                _tint_round(img, (24, 326, 502, 326), 0, (110, 132, 170, 42))
             else:
-                _tint_round(img, (24, 318, 502, 318), 0, rgba((224, 228, 234)))
-            wtxt(26, 330, self.t("ios_steps"), font(10), body_col, 460, spacing=5)
+                _tint_round(img, (24, 326, 502, 326), 0, rgba((224, 228, 234)))
+            wtxt(26, 338, self.t("ios_steps"), font(10), body_col, 460, spacing=5)
             if IOS_IMPORT_ERR:
                 wtxt(26, 486, self.t("ios_import_err"), font(9), DANGER, 456, spacing=5)
             _soft_shadow(img, (552, 80, 1057, 526), 26, blur=8,
@@ -3665,15 +3676,23 @@ class App:
 
         fps_title = tk.Label(p, text=self.t("ios_fps"), fg=hx(INK),
                              bg=self.page_bg_hex(page, 100, 273), font=("Segoe UI Semibold", 10), anchor="w")
-        fps_title.place(x=26, y=258, width=210, height=28)
-        fps_select = GlassSelect(p, self, self.page_crop(page, 260, 251, 242, 34),
-                                 260, 251, 242, 34, values=[str(fps) for fps in IOS_FPS_OPTIONS],
+        fps_title.place(x=26, y=249, width=225, height=20)
+        fps_select = GlassSelect(p, self, self.page_crop(page, 26, 271, 225, 30),
+                                 26, 271, 225, 30, values=[str(fps) for fps in IOS_FPS_OPTIONS],
                                  textvariable=self.ios_fps_var, radius=11, font_size=10)
         fps_select.bind("<<ComboboxSelected>>", self.ios_change_fps)
         ToolTip(fps_select, self.t("ios_fps_tip"))
+        quality_title = tk.Label(p, text=self.t("ios_quality"), fg=hx(INK),
+                                 bg=self.page_bg_hex(page, 385, 261), font=("Segoe UI Semibold", 10), anchor="w")
+        quality_title.place(x=260, y=249, width=242, height=20)
+        quality_select = GlassSelect(p, self, self.page_crop(page, 260, 271, 242, 30),
+                                     260, 271, 242, 30, values=list(IOS_QUALITY_OPTIONS),
+                                     textvariable=self.ios_quality_var, radius=11, font_size=10)
+        quality_select.bind("<<ComboboxSelected>>", self.ios_change_quality)
+        ToolTip(quality_select, self.t("ios_quality_tip"))
         self.ios_fps_lbl = tk.Label(p, text=self.t("ios_fps_actual", received=0, drawn=0), fg=hx(MUTED),
                                     bg=self.page_bg_hex(page, 200, 300), font=("Segoe UI", 9), anchor="w")
-        self.ios_fps_lbl.place(x=26, y=294, width=476, height=21)
+        self.ios_fps_lbl.place(x=26, y=304, width=476, height=20)
 
         self._ios_screen_bg = self.page_crop(page, 552, 76, 506, 452)
         self.ios_screen = tk.Label(p, bd=0, highlightthickness=0,
@@ -3732,7 +3751,7 @@ class App:
 
     def apply_appearance(self):
         selected = self.selected_serial()
-        saved = save_appearance(self.lang, self.theme, self.design, int(self.ios_fps_var.get()))
+        saved = save_appearance(self.lang, self.theme, self.design, int(self.ios_fps_var.get()), self.ios_quality_var.get())
         self.build_root_background()
         self.build_toolbar()
         self.rebuild()
@@ -3880,6 +3899,7 @@ class App:
             st["audio"] = bool(self.ios_audio_var.get())
             self.ios_connection_fps = int(self.ios_fps_var.get())
             st["fps"] = self.ios_connection_fps
+            st["width"], st["height"] = IOS_QUALITY_OPTIONS[self.ios_quality_var.get()]
             st.save()
             self.ios_generation += 1
             generation = self.ios_generation
@@ -3926,12 +3946,21 @@ class App:
 
     def ios_change_fps(self):
         fps = int(self.ios_fps_var.get())
-        save_appearance(self.lang, self.theme, self.design, fps)
+        save_appearance(self.lang, self.theme, self.design, fps, self.ios_quality_var.get())
         settings = self.ios_settings()
         if settings is not None:
             settings["fps"] = fps
             settings.save()
         self.set_status(f"AIRPLAY MAX {fps} FPS", self.accent)
+
+    def ios_change_quality(self):
+        quality = self.ios_quality_var.get()
+        save_appearance(self.lang, self.theme, self.design, int(self.ios_fps_var.get()), quality)
+        settings = self.ios_settings()
+        if settings is not None:
+            settings["width"], settings["height"] = IOS_QUALITY_OPTIONS[quality]
+            settings.save()
+        self.set_status(f"AIRPLAY {quality}", self.accent)
 
     def ios_set_timer(self, enabled):
         if self.ios_timer_active == enabled:
