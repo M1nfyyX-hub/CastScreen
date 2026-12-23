@@ -4514,6 +4514,7 @@ class App:
         title.place(x=20, y=14)
         bg = Image.new("RGBA", (648, 478), tuple(bgc) + (255,))
         box = GlassLog(win, self, bg, 16, 56, 648, 478, radius=14, font=("Segoe UI", 10))
+        box.configure(state="normal")
         box.insert("1.0", self.t("help_text"))
         box.configure(state="disabled")
         close = self.text_btn("help_ok", "OK", 120, 36, win.destroy, None, win,
