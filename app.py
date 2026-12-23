@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-CastScreen 2.3 — Android + iOS дзеркалінг без водяного знака.
+CastScreen 2.4 — Android + iOS дзеркалінг без водяного знака.
 Окрема сторінка на кожен пункт меню, дизайн «скло» / «матовий»,
 перемикач ANDROID | IOS, AirPlay-ресівер для iPhone (без введення IP),
 Wi-Fi підключення Android без введення IP (adb mdns).
@@ -27,7 +27,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.3"
+APP_VERSION = "2.4"
 SCRCPY_VERSION = "5.1"
 
 W, H = 1360, 720
@@ -2725,8 +2725,20 @@ class App:
                   "home": "DEVICES", "ios": "IOS AIRPLAY"}
         self.set_status("FOCUS: " + labels.get(key, key.upper()), self.accent)
 
+    def _ensure_page(self, name):
+        if name in getattr(self, "_built_pages", set()):
+            return
+        if name not in getattr(self, "pages", {}):
+            return
+        self.draw_page_bg(name, self.pages[name])
+        builder = getattr(self, "_page_builders", {}).get(name)
+        if builder:
+            builder()
+        self._built_pages.add(name)
+
     def show_page(self, name):
         self.active_page = name
+        self._ensure_page(name)
         if name in self.pages:
             self.pages[name].tkraise()
         self.refresh_sidebar()
@@ -2762,22 +2774,28 @@ class App:
         self.content = tk.Frame(self.root, bd=0, highlightthickness=0, bg=hx(BG))
         self.content.place(x=TAB_X, y=TAB_Y, width=TAB_W, height=TAB_H)
         self.pages = {}
+        self._built_pages = set()
+        self._page_builders = {
+            "devices": self.build_devices_page,
+            "graphics": self.build_graphics_page,
+            "control": self.build_control_page,
+            "sound": self.build_sound_page,
+            "connect": self.build_connect_page,
+            "lang": self.build_lang_page,
+            "theme": self.build_theme_page,
+            "update": self.build_update_page,
+            "ios": self.build_ios_page,
+        }
         for name in ("devices", "graphics", "control", "sound", "connect",
                      "lang", "theme", "update", "ios"):
             f = tk.Frame(self.content, bd=0, highlightthickness=0, bg=hx(BG))
             f.place(x=0, y=0, width=TAB_W, height=TAB_H)
             self.pages[name] = f
-            self.draw_page_bg(name, f)
-        self.build_devices_page()
-        self.build_graphics_page()
-        self.build_control_page()
-        self.build_sound_page()
-        self.build_connect_page()
-        self.build_lang_page()
-        self.build_theme_page()
-        self.build_update_page()
-        self.build_ios_page()
         self.active_page = old if old in self.pages else "devices"
+        self._ensure_page(self.active_page)
+        # build connection-related pages eagerly so device/mode state works
+        for _p in ("connect", "devices"):
+            self._ensure_page(_p)
         self.build_sidebar()
         self.show_page(self.active_page)
         self.build_statusbar()
@@ -4475,7 +4493,7 @@ class App:
             'lnk.TargetPath = WScript.Arguments(1) & "\\CastScreen.exe"',
             'lnk.WorkingDirectory = WScript.Arguments(1)',
             'lnk.IconLocation = WScript.Arguments(1) & "\\castscreen.ico,0"',
-            'lnk.Description = "CastScreen 2.3 - Android / iOS Mirror"',
+            'lnk.Description = "CastScreen 2.4 - Android / iOS Mirror"',
             'lnk.Save',
         ]) + "\r\n"
         with open(vbs, "w", encoding="ascii", newline="") as f:

@@ -2,13 +2,13 @@
   <img src="icon.png" alt="CastScreen" width="160">
 </p>
 
-# CastScreen 2.3
+# CastScreen 2.4
 
 Одне вікно Windows для **дзеркаління екрана Android та iPhone** — без водяного знака
 (на відміну від безкоштовного DouWan). Android — повне керування з ПК, iOS — показ
 екрана через AirPlay.
 
-## Що нового у 2.3
+## Що нового у 2.4
 
 - **CAST (Miracast)**: кнопка «ПРИЙМАЧ» тепер перевіряє пакет `Microsoft.PPIProjection`,
   визначає його AUMID і запускає вбудований приймач. Якщо «Безпровідний дисплей»
@@ -63,7 +63,7 @@
 
 ## Встановлення
 
-1. Завантаж `CastScreen-v2.3.zip` з [Releases](../../releases).
+1. Завантаж `CastScreen-v2.4.zip` з [Releases](../../releases).
 2. Розпакуй у будь-яку папку і запусти `CastScreen.exe` (потрібна вся папка: `vendor/`
    містить scrcpy та adb).
 3. Android: увімкни «Режим розробника» + «Отладку по USB», підключи кабель і підтверди дозвіл.
