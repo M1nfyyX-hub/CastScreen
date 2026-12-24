@@ -26,12 +26,13 @@ from functools import lru_cache
 from pathlib import Path
 from android_embed import AndroidWindow
 import update_service
+import obs_feed
 
 import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.11"
+APP_VERSION = "2.12"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
 IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
@@ -1918,6 +1919,7 @@ class App:
         self.adb_busy = False
         self.cast_busy = False
         self.platform = "android"
+        self.obs_feed = None
         self.ios_receiver = None
         self.ios_settings_obj = None
         self.ios_frame = None
@@ -4045,6 +4047,11 @@ class App:
                 lambda img, w, h: self.ios_on_frame(img, w, h, generation),
                 lambda event, info: self.ios_on_event(event, info, generation),
             )
+            if self.obs_feed is None:
+                try:
+                    self.obs_feed = obs_feed.open_feed(APPEARANCE_CONFIG.parent)
+                except OSError as error:
+                    self.log_queue.put(f"[OBS] {error}")
             self.ios_receiver.start()
             self.ios_set_status("listen")
             self.set_status("AIRPLAY STARTED", self.accent)
@@ -4123,12 +4130,16 @@ class App:
                                                   drawn=round(drawn / elapsed)))
 
     def ios_clear_frame(self):
+        if self.obs_feed is not None:
+            self.obs_feed.frame = None
         self.ios_last_frame = None
         self.ios_source_size = None
         self.ios_set_timer(False)
 
     def ios_draw_frame(self, frame, fresh=True):
         self.ios_last_frame = frame
+        if self.obs_feed is not None:
+            self.obs_feed.frame = frame
         width, height = self.preview_size()
         # Decode directly at the preview resolution. AirPlay can send a larger stream,
         # but the embedded screen needs only the pixels that are actually displayed.
@@ -4136,11 +4147,11 @@ class App:
         if decoder is not None and self.ios_source_size is not None:
             sw, sh = self.ios_source_size
             if sw > 0 and sh > 0:
-                factor = min(1.0, width / sw, height / sh)
+                factor = 1.0 if self.obs_feed else min(1.0, width / sw, height / sh)
                 target = (max(16, int(sw * factor)), max(16, int(sh * factor)))
                 if decoder.target != target:
                     decoder.target = target
-        if getattr(self, "ios_screen", None) is None or self.active_page != "ios":
+        if self.root.state() in ("withdrawn", "iconic") or getattr(self, "ios_screen", None) is None or self.active_page != "ios":
             return
         # Match the video widget to the current orientation without padding or cropping.
         source_w, source_h = self.ios_source_size or frame.size
@@ -4492,12 +4503,16 @@ class App:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        if self.ios_stream_active and self.ios_last_frame is not None:
+            self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
     def hide_to_tray(self):
         self.root.withdraw()
         self.set_status("TRAY", self.accent)
 
     def quit_app(self):
+        if self.obs_feed is not None:
+            self.obs_feed.close()
         if self.blur_overlay is not None:
             self.blur_overlay.destroy()
             self.blur_overlay = None
@@ -5129,6 +5144,10 @@ def acquire_single_instance():
 
 
 def main():
+    if sys.argv[1:] == ["--setup-obs"]:
+        page = obs_feed.configure(APPEARANCE_CONFIG.parent)
+        messagebox.showinfo(APP_NAME, str(page))
+        return
     if len(sys.argv) == 5 and sys.argv[1] == "--apply-update":
         update_service.run_installer(ROOT, sys.argv[2], sys.argv[3], sys.argv[4])
         return
