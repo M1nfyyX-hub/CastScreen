@@ -24,14 +24,14 @@ import urllib.request
 from tkinter import ttk, messagebox, scrolledtext
 from functools import lru_cache
 from pathlib import Path
-from android_embed import EmbeddedAndroidWindow
+from android_embed import AndroidWindow
 import update_service
 
 import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.10"
+APP_VERSION = "2.11"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
 IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
@@ -64,9 +64,6 @@ T = {
         "ios_status_wait": "СЛУХАЄ — відкрий Центр керування на iPhone",
         "ios_status_conn": "ПІДКЛЮЧЕННЯ",
         "ios_audio": "ЗВУК З IPHONE",
-        "android_screen": "ЕКРАН ANDROID",
-        "android_connecting": "Підключення Android…",
-        "android_embed_error": "Не вдалося вбудувати екран Android.",
         "ios_fps": "МАКСИМАЛЬНИЙ FPS",
         "ios_quality": "ЯКІСТЬ IPHONE",
         "ios_quality_tip": "Запитана роздільна здатність AirPlay. Застосовується при наступному підключенні. 720p зменшує навантаження мережі.",
@@ -188,9 +185,6 @@ T = {
         "ios_status_wait": "СЛУШАЕТ — открой Центр управления на iPhone",
         "ios_status_conn": "ПОДКЛЮЧЕНИЕ",
         "ios_audio": "ЗВУК С IPHONE",
-        "android_screen": "ЭКРАН ANDROID",
-        "android_connecting": "Подключение Android…",
-        "android_embed_error": "Не удалось встроить экран Android.",
         "ios_fps": "МАКСИМАЛЬНЫЙ FPS",
         "ios_quality": "КАЧЕСТВО IPHONE",
         "ios_quality_tip": "Запрошенное разрешение AirPlay. Применяется при следующем подключении. 720p уменьшает нагрузку на сеть.",
@@ -312,9 +306,6 @@ T = {
         "ios_status_wait": "LISTENING — open Control Center on iPhone",
         "ios_status_conn": "CONNECTING",
         "ios_audio": "IPHONE AUDIO",
-        "android_screen": "ANDROID SCREEN",
-        "android_connecting": "Connecting Android…",
-        "android_embed_error": "Could not embed Android screen.",
         "ios_fps": "MAXIMUM FPS",
         "ios_quality": "IPHONE QUALITY",
         "ios_quality_tip": "Requested AirPlay resolution. Applies to the next connection. 720p reduces network load.",
@@ -1977,24 +1968,7 @@ class App:
         self.resize_job = None
         root.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
 
-        # The native renderer host lives outside page frames so rebuilding a theme
-        # never destroys a live scrcpy child window.
-        self.android_panel = tk.Frame(self.surface, bd=0, highlightthickness=0, bg=hx(BG))
-        self.android_header = tk.Label(self.android_panel, font=("Segoe UI Semibold", 12),
-                                       fg=hx(INK), bg=hx(BG), anchor="w")
-        self.android_header.place(x=16, y=14, width=506, height=40)
-        self.android_host = tk.Frame(self.android_panel, bg="#090b10", bd=0, highlightthickness=0)
-        self.android_host.place(x=16, y=72, width=506, height=452)
-        self.android_wait_lbl = tk.Label(self.android_host, fg="#ffffff", bg="#090b10",
-                                         font=("Segoe UI", 12))
-        self.android_wait_lbl.place(relx=.5, rely=.5, anchor="center")
-        self.android_embed = EmbeddedAndroidWindow(self.android_host)
-        self.android_deadline = 0.0
-        self.android_topmost = None
-        self.android_external = False
-        self.android_retry_used = False
-        self.android_attached_at = 0.0
-        self.android_serial = None
+        self.android_window = AndroidWindow()
 
         self.build_root_background()
         self.build_toolbar()
@@ -2025,7 +1999,7 @@ class App:
         if rw <= 1 or rh <= 1:
             return
         # Keep the existing design usable when smaller via scrollbars. Extra space
-        # is assigned to the native/embedded video preview when larger.
+        # is assigned to the iPhone video preview when larger.
         bar_width = self.vscroll.winfo_reqwidth()
         bar_height = self.hscroll.winfo_reqheight()
         vertical = rh < H or (rw < W and rh - bar_height < H)
@@ -2109,13 +2083,13 @@ class App:
         self._render_statusbar()
         if hasattr(self, "ios_screen"):
             pw, ph = self.preview_size()
-            self.ios_screen.place_configure(width=pw, height=ph)
+            self.ios_screen.place_configure(x=552, y=76, width=pw, height=ph)
+            self._ios_bounds = None
             self._ios_screen_bg = self.page_crop("ios", 552, 76, pw, ph)
             if self.ios_stream_active and self.ios_last_frame is not None:
                 self.ios_draw_frame(self.ios_last_frame, fresh=False)
             else:
                 self._set_ios_placeholder(self.ios_status_kind)
-        self.update_android_host()
 
     @property
     def accent(self):
@@ -2997,7 +2971,6 @@ class App:
         if name in self.pages:
             self.pages[name].tkraise()
         self.refresh_sidebar()
-        self.update_android_host()
         if name == "ios" and self.ios_stream_active and self.ios_last_frame is not None:
             self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
@@ -3860,6 +3833,7 @@ class App:
         self._ios_screen_bg = self.page_crop(page, 552, 76, pw, ph)
         self.ios_screen = tk.Label(p, bd=0, highlightthickness=0,
                                    bg=self.page_bg_hex(page, 552, 76))
+        self._ios_bounds = None
         self.ios_screen.place(x=552, y=76, width=pw, height=ph)
         self._set_ios_placeholder(self.ios_status_kind)
         self.ios_set_status(self.ios_status_kind)
@@ -4168,21 +4142,21 @@ class App:
                     decoder.target = target
         if getattr(self, "ios_screen", None) is None or self.active_page != "ios":
             return
-        scale = min(width / frame.width, height / frame.height)
-        size = (max(1, int(frame.width * scale)), max(1, int(frame.height * scale)))
+        # Match the video widget to the current orientation without padding or cropping.
+        source_w, source_h = self.ios_source_size or frame.size
+        scale = min(width / source_w, height / source_h)
+        size = (max(1, round(source_w * scale)), max(1, round(source_h * scale)))
         fitted = frame if frame.size == size else frame.resize(size, Image.Resampling.BILINEAR)
-        canvas = Image.new("RGB", (width, height), (9, 11, 16))
-        canvas.paste(fitted, ((width - size[0]) // 2, (height - size[1]) // 2))
-        out = self._ios_screen_bg.copy()
-        out.paste(canvas, (0, 0), rr_mask(width, height, 24))
-        out.alpha_composite(rr_layer(width, height, 25, outline=(255, 255, 255, 62), width=1))
-        # Keep the same Tk image object for OBS and the label throughout playback.
         photo = self.imgs.get("ios_screen")
-        if photo is None or photo.width() != width or photo.height() != height:
-            photo = self.imgs["ios_screen"] = ImageTk.PhotoImage(out.convert("RGB"))
+        if photo is None or (photo.width(), photo.height()) != size:
+            photo = self.imgs["ios_screen"] = ImageTk.PhotoImage(fitted)
             self.ios_screen.configure(image=photo, text="")
         else:
-            photo.paste(out.convert("RGB"))
+            photo.paste(fitted)
+        bounds = (552 + (width - size[0]) // 2, 76 + (height - size[1]) // 2, *size)
+        if getattr(self, "_ios_bounds", None) != bounds:
+            self.ios_screen.place_configure(x=bounds[0], y=bounds[1], width=size[0], height=size[1])
+            self._ios_bounds = bounds
         self.ios_drawn_frames += int(fresh)
 
     def ios_audio_flip(self):
@@ -4229,6 +4203,8 @@ class App:
             y += lh
         sub = "AIRPLAY  ·  " + APP_NAME if kind not in ("conn", "error") else "AIRPLAY"
         d.text((w / 2, 334), sub, font=font(9), fill=rgba((142, 152, 172)), anchor="mm")
+        self._ios_bounds = None
+        self.ios_screen.place_configure(x=552, y=76, width=base.width, height=base.height)
         self.imgs["ios_screen"] = ImageTk.PhotoImage(base.convert("RGB"))
         self.ios_screen.configure(image=self.imgs["ios_screen"], text="")
 
@@ -4400,12 +4376,12 @@ class App:
     def find_phone_window(self):
         if self.active_page != "devices" or self.root.state() in ("withdrawn", "iconic"):
             return None
-        if self.android_external and self.mirror_running():
-            hwnd = self.android_embed.locate(self.proc.pid, f"{APP_NAME} — ")
+        if self.mirror_running():
+            hwnd = self.android_window.locate(self.proc.pid, f"{APP_NAME} — ")
             rect = ctypes.wintypes.RECT()
-            if hwnd and self.android_embed.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            if hwnd and self.android_window.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
                 return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-        return self.android_embed.rect()
+        return None
 
     def frosted_image(self, w, h):
         key = f"frost_{w}_{h}"
@@ -4516,11 +4492,9 @@ class App:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
-        self.update_android_host()
 
     def hide_to_tray(self):
         self.root.withdraw()
-        self.update_android_host()
         self.set_status("TRAY", self.accent)
 
     def quit_app(self):
@@ -4775,7 +4749,7 @@ class App:
     def toggle_mirror(self):
         self.stop_mirror() if self.mirror_running() else self.start_mirror()
 
-    def build_command(self, serial, embedded=True):
+    def build_command(self, serial):
         cmd = [SCRCPY, "-s", serial]
         res_map = {"NATIVE": "0", "720p": "720", "1080p": "1080", "1440p": "1440"}
         q_map = {"LOW": "2M", "MEDIUM": "4M", "HIGH": "8M", "MAX": "16M"}
@@ -4783,10 +4757,7 @@ class App:
                 "--max-fps=" + self.fps_var.get(),
                 "--video-bit-rate=" + q_map.get(self.quality_var.get(), "8M"),
                 "--window-title=" + f"{APP_NAME} — {serial}"]
-        if embedded:
-            cmd += ["--window-borderless", "--no-window-aspect-ratio-lock",
-                    "--window-width=506", "--window-height=452"]
-        elif self.top_var.get():
+        if self.top_var.get():
             cmd.append("--always-on-top")
         if self.touch_var.get():
             cmd.append("--show-touches")
@@ -4819,16 +4790,9 @@ class App:
         if not serial:
             messagebox.showwarning(APP_NAME, self.t("empty"))
             return
-        self.android_serial = serial
-        self.android_retry_used = False
         self.clear_log()
-        self.launch_android(serial, embedded=True)
-
-    def launch_android(self, serial, embedded):
-        self.android_external = not embedded
-        self.android_attached_at = 0.0
         self.inject_reported = False
-        cmd = self.build_command(serial, embedded=embedded)
+        cmd = self.build_command(serial)
         self.log_line("▶ START: " + " ".join(cmd[1:]))
         try:
             # Device discovery and scrcpy must use the same adb executable/server.
@@ -4841,90 +4805,9 @@ class App:
             self.proc = None
             return
         threading.Thread(target=self.read_output, args=(self.proc,), daemon=True).start()
-        self.android_deadline = time.monotonic() + 30
-        self.android_topmost = bool(self.root.attributes("-topmost"))
-        if embedded and self.top_var.get():
-            self.root.attributes("-topmost", True)
         self.nav_go("home", "devices")
         self.sync_start_buttons()
         self.set_status("ANDROID CONNECTING...", self.accent)
-        if embedded:
-            self.root.after(100, lambda proc=self.proc: self.poll_android_window(proc))
-
-    def update_android_host(self):
-        visible = (self.mirror_running() and not self.android_external and self.active_page == "devices"
-                   and self.root.state() not in ("withdrawn", "iconic"))
-        if visible:
-            background = self.page_bg_hex("devices", 800, 36)
-            self.android_panel.configure(bg=background)
-            self.android_header.configure(text=self.t("android_screen"), bg=background, fg=hx(INK))
-            self.android_wait_lbl.configure(text=self.t("android_connecting"))
-            pw, ph = self.preview_size()
-            self.android_panel.place(x=TAB_X + 536, y=TAB_Y + 4, width=pw+34, height=ph+86)
-            self.android_header.place_configure(width=pw)
-            self.android_host.place_configure(width=pw, height=ph)
-            self.android_panel.lift()
-            self.android_panel.update_idletasks()
-            if self.android_embed.valid():
-                self.android_wait_lbl.place_forget()
-                self.android_embed.resize()
-                if self.blur_on:
-                    self.apply_blur()
-            else:
-                self.android_wait_lbl.place(relx=.5, rely=.5, anchor="center")
-        else:
-            # Hiding the native parent also hides its child. Do not send SDL a hide event.
-            self.android_panel.place_forget()
-            if self.blur_overlay is not None:
-                self.blur_overlay.destroy()
-                self.blur_overlay = None
-
-    def poll_android_window(self, proc):
-        if self.proc is not proc or not self.mirror_running() or self.android_external:
-            return
-        hwnd = self.android_embed.locate(proc.pid, f"{APP_NAME} — ")
-        if hwnd is None and time.monotonic() < self.android_deadline:
-            self.root.after(100, lambda: self.poll_android_window(proc))
-            return
-        try:
-            if hwnd is None:
-                raise RuntimeError("scrcpy display did not become ready")
-            self.android_embed.attach(hwnd, proc.pid)
-            self.android_attached_at = time.monotonic()
-            self.update_android_host()
-            self.set_status("MIRRORING", (22, 163, 74))
-        except (OSError, RuntimeError) as error:
-            self.log_line("[scrcpy] " + str(error))
-            # Restore a usable renderer in place rather than disconnecting the phone.
-            if self.android_embed.detach() or self.android_embed.locate(proc.pid, f"{APP_NAME} — "):
-                self.android_external = True
-                self.android_retry_used = True
-                self.clear_android_host()
-                self.set_status("MIRRORING · COMPATIBILITY MODE", self.accent)
-                return
-            self.retry_android_external()
-
-    def retry_android_external(self):
-        if self.android_retry_used or self.android_serial is None:
-            self.stop_mirror()
-            self.set_status("ANDROID ERROR", DANGER)
-            return
-        self.android_retry_used = True
-        self.log_line("[scrcpy] retrying in compatibility mode")
-        serial = self.android_serial
-        self.stop_mirror()
-        self.launch_android(serial, embedded=False)
-
-    def clear_android_host(self):
-        self.android_embed.clear()
-        self.android_panel.place_forget()
-        if self.android_topmost is not None:
-            self.root.attributes("-topmost", self.android_topmost)
-            self.android_topmost = None
-        if self.blur_overlay is not None:
-            self.blur_overlay.destroy()
-            self.blur_overlay = None
-
     def read_output(self, proc):
         tail = []
         log_file = None
@@ -4973,13 +4856,9 @@ class App:
                 if isinstance(msg, tuple) and msg[0] == "proc_exited":
                     if self.proc is msg[1]:
                         code, tail = msg[2], msg[3]
-                        early = (self.android_attached_at and time.monotonic() - self.android_attached_at < 6)
                         self.proc = None
-                        self.clear_android_host()
                         self.sync_start_buttons()
-                        if early and not self.android_external and not self.android_retry_used:
-                            self.retry_android_external()
-                        elif code:
+                        if code:
                             self.set_status("ANDROID ERROR", DANGER)
                             self.log_line(f"■ scrcpy exit code: {code}")
                             messagebox.showerror(APP_NAME, "\n".join(tail[-6:]) or f"scrcpy exited: {code}")
@@ -5036,7 +4915,6 @@ class App:
                 except Exception:  # noqa: BLE001
                     pass
         self.proc = None
-        self.clear_android_host()
         self.sync_start_buttons()
         self.set_status("READY", self.accent)
 
