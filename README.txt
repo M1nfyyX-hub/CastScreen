@@ -1,4 +1,4 @@
-CastScreen 2.12 — дзеркало екрана Android та iPhone на Windows без водяного знака
+CastScreen 2.13 — дзеркало екрана Android та iPhone на Windows без водяного знака
 ================================================================================
 
 Що вміє:
@@ -36,4 +36,4 @@ CastScreen 2.12 — дзеркало екрана Android та iPhone на Windo
 
 Android через USB/Wi-Fi відкривається в окремому вікні. CAST використовує системний приймач Windows.
 
-OBS: запустіть CastScreen.exe --setup-obs та виберіть obs.html як локальне джерело «Браузер».
+OBS: запустіть CastScreen.exe --setup-obs та введіть отриману адресу як URL джерела «Браузер».

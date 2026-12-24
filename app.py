@@ -32,7 +32,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.12"
+APP_VERSION = "2.13"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
 IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
@@ -1919,7 +1919,10 @@ class App:
         self.adb_busy = False
         self.cast_busy = False
         self.platform = "android"
-        self.obs_feed = None
+        try:
+            self.obs_feed = obs_feed.open_feed(APPEARANCE_CONFIG.parent)
+        except OSError:
+            self.obs_feed = None
         self.ios_receiver = None
         self.ios_settings_obj = None
         self.ios_frame = None
