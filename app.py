@@ -7,6 +7,7 @@ Wi-Fi підключення Android без введення IP (adb mdns).
 """
 
 import ctypes
+import copy
 import ctypes.wintypes
 import json
 import os
@@ -32,7 +33,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 APP_NAME = "CastScreen"
-APP_VERSION = "2.13"
+APP_VERSION = "2.14"
 IOS_FPS_OPTIONS = (30, 60, 90, 120)
 IOS_QUALITY_OPTIONS = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
 SCRCPY_VERSION = "5.1"
@@ -60,17 +61,18 @@ T = {
         "nav_help": "Довідка", "nav_tray": "Трей", "beta": "BETA",
         "nav_ios": "iPhone (iOS)", "plat_tip": "ANDROID — телефон з Android, IOS — iPhone (AirPlay)",
         "ios_title": "IOS ДЗЕРКАЛО · AIRPLAY", "ios_screen": "ЕКРАН IPHONE",
+        "ios_window_hint": "Екран iPhone відкриється в окремому вікні",
         "ios_start": "ЗАПУСТИТИ AIRPLAY", "ios_stop": "ЗУПИНИТИ",
         "ios_status_off": "ВИМКНЕНО — ресівер не запущено",
         "ios_status_wait": "СЛУХАЄ — відкрий Центр керування на iPhone",
         "ios_status_conn": "ПІДКЛЮЧЕННЯ",
-        "ios_audio": "ЗВУК З IPHONE",
+        "ios_audio": "ЗВУК НА ПК",
         "ios_fps": "МАКСИМАЛЬНИЙ FPS",
         "ios_quality": "ЯКІСТЬ IPHONE",
         "ios_quality_tip": "Запитана роздільна здатність AirPlay. Застосовується при наступному підключенні. 720p зменшує навантаження мережі.",
         "ios_fps_tip": "Запитана частота AirPlay. Застосовується при наступному підключенні; фактична залежить від iPhone.",
         "ios_fps_actual": "Кадрів/с: {received} декодовано · {drawn} показано",
-        "ios_audio_tip": "Передавати звук iPhone на ПК (застосується при наступному підключенні)",
+        "ios_audio_tip": "Увімкнути або вимкнути звук на ПК під час трансляції",
         "ios_steps": (
             "1. iPhone і ПК — в одній Wi-Fi мережі.\n"
             "2. На iPhone: Центр керування → «Підключення до екрана» (Screen Mirroring).\n"
@@ -181,17 +183,18 @@ T = {
         "nav_help": "Справка", "nav_tray": "Трей", "beta": "BETA",
         "nav_ios": "iPhone (iOS)", "plat_tip": "ANDROID — телефон с Android, IOS — iPhone (AirPlay)",
         "ios_title": "IOS ЗЕРКАЛО · AIRPLAY", "ios_screen": "ЭКРАН IPHONE",
+        "ios_window_hint": "Экран iPhone откроется в отдельном окне",
         "ios_start": "ЗАПУСТИТЬ AIRPLAY", "ios_stop": "ОСТАНОВИТЬ",
         "ios_status_off": "ВЫКЛ — ресивер не запущен",
         "ios_status_wait": "СЛУШАЕТ — открой Центр управления на iPhone",
         "ios_status_conn": "ПОДКЛЮЧЕНИЕ",
-        "ios_audio": "ЗВУК С IPHONE",
+        "ios_audio": "ЗВУК НА ПК",
         "ios_fps": "МАКСИМАЛЬНЫЙ FPS",
         "ios_quality": "КАЧЕСТВО IPHONE",
         "ios_quality_tip": "Запрошенное разрешение AirPlay. Применяется при следующем подключении. 720p уменьшает нагрузку на сеть.",
         "ios_fps_tip": "Запрошенная частота AirPlay. Применяется при следующем подключении; фактическая зависит от iPhone.",
         "ios_fps_actual": "Кадров/с: {received} декодировано · {drawn} показано",
-        "ios_audio_tip": "Передавать звук iPhone на ПК (применится при следующем подключении)",
+        "ios_audio_tip": "Включить или выключить звук на ПК во время трансляции",
         "ios_steps": (
             "1. iPhone и ПК — в одной Wi-Fi сети.\n"
             "2. На iPhone: Центр управления → «Стирание экрана» (Screen Mirroring).\n"
@@ -302,17 +305,18 @@ T = {
         "nav_help": "Help", "nav_tray": "Tray", "beta": "BETA",
         "nav_ios": "iPhone (iOS)", "plat_tip": "ANDROID — Android phone, IOS — iPhone (AirPlay)",
         "ios_title": "IOS MIRROR · AIRPLAY", "ios_screen": "IPHONE SCREEN",
+        "ios_window_hint": "iPhone opens in a separate window",
         "ios_start": "START AIRPLAY", "ios_stop": "STOP",
         "ios_status_off": "OFF — receiver not running",
         "ios_status_wait": "LISTENING — open Control Center on iPhone",
         "ios_status_conn": "CONNECTING",
-        "ios_audio": "IPHONE AUDIO",
+        "ios_audio": "PC AUDIO",
         "ios_fps": "MAXIMUM FPS",
         "ios_quality": "IPHONE QUALITY",
         "ios_quality_tip": "Requested AirPlay resolution. Applies to the next connection. 720p reduces network load.",
         "ios_fps_tip": "Requested AirPlay frame rate. Applies to the next connection; actual rate depends on the iPhone.",
         "ios_fps_actual": "FPS: {received} decoded · {drawn} displayed",
-        "ios_audio_tip": "Forward iPhone audio to PC (applies on next connection)",
+        "ios_audio_tip": "Mute or unmute PC playback during mirroring",
         "ios_steps": (
             "1. iPhone and PC on the same Wi-Fi network.\n"
             "2. On iPhone: Control Center → Screen Mirroring.\n"
@@ -1891,6 +1895,42 @@ class ToolTip:
             self.tip = None
 
 
+class PhoneWindow(tk.Toplevel):
+    def __init__(self, root, stop):
+        super().__init__(root)
+        self.title("CastScreen — iPhone")
+        self.protocol("WM_DELETE_WINDOW", stop)
+        self.configure(bg="#101217")
+        self.label = tk.Label(self, bd=0, highlightthickness=0, bg="#101217")
+        self.label.place(relx=.5, rely=.5, anchor="center")
+        self.photo = None
+        self.source = None
+        self.bind("<Double-Button-1>", self.toggle_fullscreen)
+        self.bind("<Escape>", lambda event: self.attributes("-fullscreen", False))
+
+    def toggle_fullscreen(self, event):
+        self.attributes("-fullscreen", not self.attributes("-fullscreen"))
+
+    def display(self, frame, source):
+        sw, sh = source
+        if source != self.source:
+            self.source = source
+            self.aspect(sw, sh, sw, sh)
+            if not self.attributes("-fullscreen"):
+                scale = min(self.winfo_screenwidth() * .62 / sw, self.winfo_screenheight() * .76 / sh, 1)
+                self.geometry(f"{round(sw * scale)}x{round(sh * scale)}")
+                self.update_idletasks()
+        scale = min(self.winfo_width() / sw, self.winfo_height() / sh)
+        size = (max(1, round(sw * scale)), max(1, round(sh * scale)))
+        image = frame if frame.size == size else frame.resize(size, Image.Resampling.BILINEAR)
+        if self.photo is None or (self.photo.width(), self.photo.height()) != size:
+            self.photo = ImageTk.PhotoImage(image)
+            self.label.configure(image=self.photo)
+        else:
+            self.photo.paste(image)
+        return size
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -1923,6 +1963,7 @@ class App:
             self.obs_feed = obs_feed.open_feed(APPEARANCE_CONFIG.parent)
         except OSError:
             self.obs_feed = None
+        self.iphone_window = None
         self.ios_receiver = None
         self.ios_settings_obj = None
         self.ios_frame = None
@@ -1933,7 +1974,6 @@ class App:
         self.ios_stopping = False
         self.ios_stream_active = False
         self.ios_device_name = "iPhone"
-        self.ios_last_frame = None
         self.ios_source_size = None
         self.ios_timer_active = False
         self.ios_received_frames = 0
@@ -1948,7 +1988,8 @@ class App:
         self.sound_var = tk.BooleanVar(value=True)
         self.top_var = tk.BooleanVar(value=False)
         self.touch_var = tk.BooleanVar(value=False)
-        self.ios_audio_var = tk.BooleanVar(value=True)
+        settings = self.ios_settings()
+        self.ios_audio_var = tk.BooleanVar(value=settings.get("audio", True) if settings else True)
         self.res_var = tk.StringVar(value="1080p")
         self.fps_var = tk.StringVar(value="60")
         self.quality_var = tk.StringVar(value="HIGH")
@@ -2089,12 +2130,7 @@ class App:
         if hasattr(self, "ios_screen"):
             pw, ph = self.preview_size()
             self.ios_screen.place_configure(x=552, y=76, width=pw, height=ph)
-            self._ios_bounds = None
-            self._ios_screen_bg = self.page_crop("ios", 552, 76, pw, ph)
-            if self.ios_stream_active and self.ios_last_frame is not None:
-                self.ios_draw_frame(self.ios_last_frame, fresh=False)
-            else:
-                self._set_ios_placeholder(self.ios_status_kind)
+            self._set_ios_placeholder(self.ios_status_kind)
 
     @property
     def accent(self):
@@ -2976,8 +3012,6 @@ class App:
         if name in self.pages:
             self.pages[name].tkraise()
         self.refresh_sidebar()
-        if name == "ios" and self.ios_stream_active and self.ios_last_frame is not None:
-            self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
     # ---------- Вкладки ----------
     def rebuild(self):
@@ -3835,15 +3869,10 @@ class App:
         self.ios_fps_lbl.place(x=26, y=304, width=476, height=20)
 
         pw, ph = self.preview_size()
-        self._ios_screen_bg = self.page_crop(page, 552, 76, pw, ph)
         self.ios_screen = tk.Label(p, bd=0, highlightthickness=0,
                                    bg=self.page_bg_hex(page, 552, 76))
-        self._ios_bounds = None
         self.ios_screen.place(x=552, y=76, width=pw, height=ph)
-        self._set_ios_placeholder(self.ios_status_kind)
         self.ios_set_status(self.ios_status_kind)
-        if self.ios_stream_active and self.ios_last_frame is not None:
-            self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
     def build_update_page(self):
         p = self.pages["update"]
@@ -4045,8 +4074,12 @@ class App:
             st.save()
             self.ios_generation += 1
             generation = self.ios_generation
+            # Keep the audio stream available for live muting, separately from
+            # the saved playback preference.
+            session = copy.copy(st)
+            session.data = dict(st.data, audio=True)
             self.ios_receiver = IOSReceiver(
-                st,
+                session,
                 lambda img, w, h: self.ios_on_frame(img, w, h, generation),
                 lambda event, info: self.ios_on_event(event, info, generation),
             )
@@ -4055,6 +4088,7 @@ class App:
                     self.obs_feed = obs_feed.open_feed(APPEARANCE_CONFIG.parent)
                 except OSError as error:
                     self.log_queue.put(f"[OBS] {error}")
+            self.ios_receiver.set_muted(not self.ios_audio_var.get())
             self.ios_receiver.start()
             self.ios_set_status("listen")
             self.set_status("AIRPLAY STARTED", self.accent)
@@ -4133,48 +4167,30 @@ class App:
                                                   drawn=round(drawn / elapsed)))
 
     def ios_clear_frame(self):
+        if self.iphone_window is not None:
+            self.iphone_window.destroy()
+            self.iphone_window = None
         if self.obs_feed is not None:
             self.obs_feed.frame = None
-        self.ios_last_frame = None
         self.ios_source_size = None
         self.ios_set_timer(False)
 
     def ios_draw_frame(self, frame, fresh=True):
-        self.ios_last_frame = frame
         if self.obs_feed is not None:
             self.obs_feed.frame = frame
-        width, height = self.preview_size()
-        # Decode directly at the preview resolution. AirPlay can send a larger stream,
-        # but the embedded screen needs only the pixels that are actually displayed.
+        if self.iphone_window is None:
+            self.iphone_window = PhoneWindow(self.root, self.ios_stop_receiver)
+        size = self.iphone_window.display(frame, self.ios_source_size or frame.size)
         decoder = getattr(self.ios_receiver, "decoder", None)
-        if decoder is not None and self.ios_source_size is not None:
-            sw, sh = self.ios_source_size
-            if sw > 0 and sh > 0:
-                factor = 1.0 if self.obs_feed else min(1.0, width / sw, height / sh)
-                target = (max(16, int(sw * factor)), max(16, int(sh * factor)))
-                if decoder.target != target:
-                    decoder.target = target
-        if self.root.state() in ("withdrawn", "iconic") or getattr(self, "ios_screen", None) is None or self.active_page != "ios":
-            return
-        # Match the video widget to the current orientation without padding or cropping.
-        source_w, source_h = self.ios_source_size or frame.size
-        scale = min(width / source_w, height / source_h)
-        size = (max(1, round(source_w * scale)), max(1, round(source_h * scale)))
-        fitted = frame if frame.size == size else frame.resize(size, Image.Resampling.BILINEAR)
-        photo = self.imgs.get("ios_screen")
-        if photo is None or (photo.width(), photo.height()) != size:
-            photo = self.imgs["ios_screen"] = ImageTk.PhotoImage(fitted)
-            self.ios_screen.configure(image=photo, text="")
-        else:
-            photo.paste(fitted)
-        bounds = (552 + (width - size[0]) // 2, 76 + (height - size[1]) // 2, *size)
-        if getattr(self, "_ios_bounds", None) != bounds:
-            self.ios_screen.place_configure(x=bounds[0], y=bounds[1], width=size[0], height=size[1])
-            self._ios_bounds = bounds
+        target = self.ios_source_size if self.obs_feed else size
+        if decoder is not None and decoder.target != target:
+            decoder.target = target
         self.ios_drawn_frames += int(fresh)
 
     def ios_audio_flip(self):
         self.ios_audio_var.set(not self.ios_audio_var.get())
+        if self.ios_receiver is not None:
+            self.ios_receiver.set_muted(not self.ios_audio_var.get())
         self.photo("tog2_ios_audio", self.toggle_pil(self.ios_audio_var.get()))
         if "ios_audio" in getattr(self, "toggles", {}):
             self.toggles["ios_audio"].configure(image=self.imgs["tog2_ios_audio"])
@@ -4185,42 +4201,12 @@ class App:
         self.set_status("IOS AUDIO " + ("ON" if self.ios_audio_var.get() else "OFF"), self.accent)
 
     def _set_ios_placeholder(self, kind=None, extra=""):
-        base = getattr(self, "_ios_screen_bg", None)
-        if base is None or getattr(self, "ios_screen", None) is None:
+        if not hasattr(self, "ios_screen"):
             return
-        base = base.copy().convert("RGBA")
-        w, h = base.size
-        _tint_round(base, (w // 2 - 42, 124, w // 2 + 42, 208), 42,
-                    rgba(mix(self.accent, (255, 255, 255), 0.18), 92),
-                    outline=(255, 255, 255, 72), hairline=None)
-        ic = icon_img("phone", WHITE, 36)
-        base.alpha_composite(ic, (w // 2 - 18, 148))
-        if kind == "error":
-            title = extra or self.t("ios_import_err")
-            tcol = (255, 160, 160)
-        elif kind == "listen":
-            title = self.t("ios_status_wait") + ((" · " + extra) if extra else "")
-            tcol = (238, 243, 252)
-        elif kind == "conn":
-            title = self.t("ios_status_conn") + ((" · " + extra) if extra else "")
-            tcol = (150, 236, 180)
-        else:
-            title = self.t("ios_idle")
-            tcol = (232, 238, 248)
-        f_title = font_sb(12)
-        lines = wrap_px(title, f_title, 380).split("\n")
-        d = ImageDraw.Draw(base)
-        lh = 22
-        y = 272 - (len(lines) - 1) * lh / 2.0
-        for ln in lines:
-            d.text((w / 2, y), ln, font=f_title, fill=rgba(tcol), anchor="mm")
-            y += lh
-        sub = "AIRPLAY  ·  " + APP_NAME if kind not in ("conn", "error") else "AIRPLAY"
-        d.text((w / 2, 334), sub, font=font(9), fill=rgba((142, 152, 172)), anchor="mm")
-        self._ios_bounds = None
-        self.ios_screen.place_configure(x=552, y=76, width=base.width, height=base.height)
-        self.imgs["ios_screen"] = ImageTk.PhotoImage(base.convert("RGB"))
-        self.ios_screen.configure(image=self.imgs["ios_screen"], text="")
+        text = self.t("ios_window_hint")
+        if kind == "conn":
+            text = "CastScreen — iPhone"
+        self.ios_screen.configure(image="", text=text, font=("Segoe UI", 13), fg=hx(INK))
 
     def ios_set_status(self, kind, extra=""):
         self.ios_status_kind = kind
@@ -4297,8 +4283,7 @@ class App:
         """The decoder thread only publishes its most recent frame."""
         with self.ios_frame_lock:
             if generation is None or generation == self.ios_generation:
-                self.ios_frame = img
-                self.ios_source_size = (_w, _h)
+                self.ios_frame = (img, _w, _h)
                 self.ios_received_frames += 1
 
     def ios_on_event(self, event, info, generation=None):
@@ -4338,7 +4323,6 @@ class App:
 
     def ios_render_loop(self):
         """Consume decoder events and paint the independent iPhone window on Tk's thread."""
-        started = time.perf_counter()
         try:
             while True:
                 try:
@@ -4351,18 +4335,16 @@ class App:
                 frame, self.ios_frame = self.ios_frame, None
             if self.ios_stream_active:
                 if frame is not None:
+                    frame, source_w, source_h = frame
+                    self.ios_source_size = (source_w, source_h)
                     height, width = frame.shape[:2]
                     self.ios_draw_frame(Image.frombuffer("RGB", (width, height), frame, "raw", "BGRX", 0, 1))
 
             self.ios_update_fps(time.perf_counter())
         finally:
-            if self.ios_stream_active:
-                interval = 1000 / self.ios_connection_fps
-                elapsed = (time.perf_counter() - started) * 1000
-                delay = max(1, round(interval - elapsed))
-            else:
-                delay = 40
-            self.root.after(delay, self.ios_render_loop)
+            # AirPlay already limits the source FPS. Poll the latest frame
+            # without adding a second full frame interval on the UI thread.
+            self.root.after(2 if self.ios_stream_active else 40, self.ios_render_loop)
 
     # ---------- Блюр екрана ----------
     def toggle_blur(self):
@@ -4506,8 +4488,6 @@ class App:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
-        if self.ios_stream_active and self.ios_last_frame is not None:
-            self.ios_draw_frame(self.ios_last_frame, fresh=False)
 
     def hide_to_tray(self):
         self.root.withdraw()
